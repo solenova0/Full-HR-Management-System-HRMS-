@@ -1,0 +1,32 @@
+{
+  "name": "hrms",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @hrms/web test:e2e",
+    "db:migrate": "pnpm --filter @hrms/api db:migrate",
+    "db:seed": "pnpm --filter @hrms/api db:seed",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "turbo": "^2.11.17",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "argon2",
+      "@parcel/watcher",
+      "msgpackr-extract"
+    ]
+  }
+}

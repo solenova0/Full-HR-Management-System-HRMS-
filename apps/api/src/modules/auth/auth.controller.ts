@@ -1,0 +1,144 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req, Res } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import type { Request, Response } from "express";
+import { CSRF_COOKIE_NAME } from "@hrms/config";
+import { CurrentUser, Public, RateLimit, type AuthUser } from "../../common/decorators";
+import {
+  ChangePasswordDto,
+  ForgotPasswordDto,
+  LoginDto,
+  RegisterCompanyDto,
+  ResetPasswordDto,
+  SelectTenantDto,
+  UpdateProfileDto,
+  VerifyEmailDto,
+} from "../../common/dto";
+import { AuthService, type AuthResult } from "./auth.service";
+import { assertCsrf, clearAuthCookies, readRefreshCookie, requireRefreshCookie, setAuthCookies } from "./cookies";
+import { SessionService } from "./session.service";
+
+@ApiTags("Auth")
+@Controller("auth")
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly session: SessionService,
+    private readonly config: ConfigService,
+  ) {}
+
+  private respondWithSession(res: Response, result: AuthResult, extra: Record<string, unknown> = {}) {
+    setAuthCookies(res, this.config, result.refreshToken, result.csrfToken, this.session.refreshTtlMs);
+    const { refreshToken: _refreshToken, ...safe } = result;
+    return { data: { ...safe, ...extra } };
+  }
+
+  @Public()
+  @RateLimit(30, 600)
+  @Post("register")
+  @ApiOperation({ summary: "Register a company and its owner account" })
+  async register(@Body() body: RegisterCompanyDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.registerCompany(body);
+    return this.respondWithSession(res, result, { verificationToken: result.verificationToken });
+  }
+
+  @Public()
+  @RateLimit(60, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("login")
+  @ApiOperation({ summary: "Authenticate with email and password" })
+  async login(@Body() body: LoginDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.login(body);
+    if ("requiresTenantSelection" in result) return { data: result };
+    return this.respondWithSession(res, result);
+  }
+
+  @Public()
+  @RateLimit(60, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("select-tenant")
+  @ApiOperation({ summary: "Select a tenant after a multi-tenant login" })
+  async selectTenant(@Body() body: SelectTenantDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.selectTenant(body);
+    return this.respondWithSession(res, result);
+  }
+
+  @Public()
+  @RateLimit(240, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("refresh")
+  @ApiOperation({ summary: "Rotate the refresh token and issue a new access token" })
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const refreshToken = requireRefreshCookie(req);
+    assertCsrf(req);
+    const result = await this.auth.refresh(refreshToken);
+    const csrfToken = typeof req.cookies?.[CSRF_COOKIE_NAME] === "string" ? (req.cookies[CSRF_COOKIE_NAME] as string) : "";
+    setAuthCookies(res, this.config, result.refreshToken, csrfToken, this.session.refreshTtlMs);
+    const { refreshToken: _refreshToken, ...safe } = result;
+    return { data: { ...safe, csrfToken } };
+  }
+
+  @Public()
+  @RateLimit(120, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("logout")
+  @ApiOperation({ summary: "Revoke the current session and clear auth cookies" })
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const refreshToken = readRefreshCookie(req);
+    if (refreshToken) {
+      assertCsrf(req);
+      await this.auth.logout(refreshToken);
+    }
+    clearAuthCookies(res, this.config);
+    return { data: { loggedOut: true } };
+  }
+
+  @ApiBearerAuth()
+  @Get("me")
+  @ApiOperation({ summary: "Get the authenticated user, tenant, roles and permissions" })
+  async me(@CurrentUser() user: AuthUser) {
+    return { data: await this.auth.me(user) };
+  }
+
+  @ApiBearerAuth()
+  @Patch("me")
+  @ApiOperation({ summary: "Update the authenticated user's profile" })
+  async updateMe(@CurrentUser() user: AuthUser, @Body() body: UpdateProfileDto) {
+    return { data: await this.auth.updateProfile(user, body) };
+  }
+
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("change-password")
+  @ApiOperation({ summary: "Change password and revoke other sessions" })
+  async changePassword(@CurrentUser() user: AuthUser, @Body() body: ChangePasswordDto) {
+    return { data: await this.auth.changePassword(user, body) };
+  }
+
+  @Public()
+  @RateLimit(60, 600)
+  @HttpCode(HttpStatus.OK)
+  @Post("verify-email")
+  @ApiOperation({ summary: "Verify an email address using a verification token" })
+  async verifyEmail(@Body() body: VerifyEmailDto) {
+    return { data: await this.auth.verifyEmail(body) };
+  }
+
+  @Public()
+  @RateLimit(20, 600)
+  @HttpCode(HttpStatus.OK)
+  @Post("forgot-password")
+  @ApiOperation({ summary: "Request a password reset link" })
+  async forgotPassword(@Body() body: ForgotPasswordDto) {
+    return { data: await this.auth.forgotPassword(body) };
+  }
+
+  @Public()
+  @RateLimit(30, 600)
+  @HttpCode(HttpStatus.OK)
+  @Post("reset-password")
+  @ApiOperation({ summary: "Reset password using a valid reset token" })
+  async resetPassword(@Body() body: ResetPasswordDto) {
+    return { data: await this.auth.resetPassword(body) };
+  }
+}

@@ -1,0 +1,1647 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  REMOVED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum DataScope {
+  SELF
+  TEAM
+  DEPARTMENT
+  LOCATION
+  TENANT
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  PAST_DUE
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+  TEMPORARY
+}
+
+enum EmployeeStatus {
+  DRAFT
+  ACTIVE
+  PROBATION
+  ON_LEAVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum EmploymentChangeType {
+  HIRE
+  PROMOTION
+  TRANSFER
+  SALARY_CHANGE
+  POSITION_CHANGE
+  MANAGER_CHANGE
+  STATUS_CHANGE
+  TERMINATION
+}
+
+enum AttendanceSource {
+  WEB
+  MOBILE
+  BIOMETRIC
+  IMPORT
+  MANUAL
+}
+
+enum AttendanceSessionStatus {
+  ACTIVE
+  COMPLETED
+  ADJUSTED
+  VOID
+}
+
+enum AttendanceDayStatus {
+  PRESENT
+  ABSENT
+  LATE
+  HALF_DAY
+  LEAVE
+  HOLIDAY
+  REST_DAY
+}
+
+enum AdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LeaveDayPortion {
+  FULL
+  MORNING
+  AFTERNOON
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeaveLedgerEntryType {
+  ACCRUAL
+  CARRY_OVER
+  REQUEST
+  APPROVAL
+  REJECTION
+  CANCELLATION
+  ADJUSTMENT
+  EXPIRY
+}
+
+enum AccrualMethod {
+  MONTHLY_ACCRUAL
+  ANNUAL_GRANT
+  PER_HOUR_WORKED
+}
+
+enum AccrualFrequency {
+  MONTHLY
+  ANNUAL
+  PER_PAY_PERIOD
+}
+
+enum ComponentType {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION
+}
+
+enum ComponentCalculationType {
+  FIXED
+  PERCENTAGE
+  PER_UNIT
+}
+
+enum StructureStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  CALCULATING
+  CALCULATED
+  PENDING_APPROVAL
+  APPROVED
+  FINALIZED
+  CANCELLED
+  FAILED
+}
+
+enum PayrollEmployeeStatus {
+  PENDING
+  CALCULATED
+  ERROR
+  PAID
+}
+
+enum AdjustmentKind {
+  ADDITION
+  DEDUCTION
+}
+
+enum RecruitmentStatus {
+  DRAFT
+  OPEN
+  ON_HOLD
+  CLOSED
+  CANCELLED
+}
+
+enum ApplicationStage {
+  APPLIED
+  SCREENING
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ApplicationStatus {
+  ACTIVE
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum InterviewMode {
+  ONSITE
+  VIDEO
+  PHONE
+}
+
+enum InterviewRecommendation {
+  STRONG_HIRE
+  HIRE
+  NEUTRAL
+  NO_HIRE
+}
+
+enum OfferStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+  EXPIRED
+}
+
+enum OnboardingStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum OffboardingStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum PerformanceCycleStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum GoalStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ReviewType {
+  SELF
+  MANAGER
+  PEER
+  UPWARD
+}
+
+enum ReviewStatus {
+  DRAFT
+  SUBMITTED
+  FINALIZED
+}
+
+enum TrainingCourseStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum TrainingSessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum DocumentCategory {
+  IDENTITY
+  CONTRACT
+  EDUCATION
+  CERTIFICATION
+  PAYROLL
+  POLICY
+  MEDICAL
+  OTHER
+}
+
+enum DocumentVisibility {
+  PRIVATE
+  MANAGERS
+  HR
+  TENANT
+}
+
+enum DocumentStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum DocumentAccessAction {
+  VIEW
+  DOWNLOAD
+  UPDATE
+  DELETE
+}
+
+enum ExportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model Tenant {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String       @unique
+  status      TenantStatus @default(TRIAL)
+  timezone    String       @default("UTC")
+  currency    String       @default("USD") @db.Char(3)
+  locale      String       @default("en-US")
+  suspendedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+
+  @@map("tenants")
+}
+
+model TenantSettings {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @unique @db.Uuid
+  weekStartDay        Int      @default(1)
+  fiscalYearStartMonth Int     @default(1)
+  dateFormat          String   @default("YYYY-MM-DD")
+  features            Json     @default("{}")
+  branding            Json     @default("{}")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@map("tenant_settings")
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  phone           String?
+  emailVerifiedAt DateTime?
+  status          UserStatus @default(ACTIVE)
+  locale          String     @default("en-US")
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([email])
+  @@map("users")
+}
+
+model Membership {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @db.Uuid
+  userId     String           @db.Uuid
+  employeeId String?          @db.Uuid
+  status     MembershipStatus @default(ACTIVE)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, status])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Role {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  name        String
+  slug        String
+  description String?
+  dataScope   DataScope @default(SELF)
+  isSystem    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([tenantId, slug])
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  module      String
+  action      String
+  description String
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  @@unique([roleId, permissionId])
+  @@index([tenantId])
+  @@map("role_permissions")
+}
+
+model MembershipRole {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  membershipId String @db.Uuid
+  roleId       String @db.Uuid
+  createdAt    DateTime @default(now())
+
+  @@unique([membershipId, roleId])
+  @@index([tenantId])
+  @@map("membership_roles")
+}
+
+model Invitation {
+  id              String           @id @default(uuid()) @db.Uuid
+  tenantId        String           @db.Uuid
+  email           String
+  roleId          String           @db.Uuid
+  invitedByUserId String           @db.Uuid
+  firstName       String?
+  lastName        String?
+  tokenHash       String           @unique
+  status          InvitationStatus @default(PENDING)
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  createdAt       DateTime         @default(now())
+
+  @@unique([tenantId, email, status])
+  @@index([tenantId])
+  @@map("invitations")
+}
+
+model Session {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  userId       String    @db.Uuid
+  membershipId String    @db.Uuid
+  familyId     String    @db.Uuid
+  ipAddress    String?
+  userAgent    String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([tenantId, userId])
+  @@index([familyId])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  sessionId String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+model VerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String?   @db.Uuid
+  userId    String    @db.Uuid
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+  @@map("verification_tokens")
+}
+
+model Plan {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  code          String   @unique
+  description   String?
+  employeeLimit Int      @default(25)
+  storageLimitMb Int     @default(1024)
+  priceMonthly  Decimal  @default(0) @db.Decimal(12, 2)
+  features      Json     @default("{}")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  planId             String             @db.Uuid
+  status             SubscriptionStatus @default(TRIAL)
+  seats              Int                @default(25)
+  billingCycle       String             @default("MONTHLY")
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime
+  cancelAt           DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([tenantId])
+  @@map("subscriptions")
+}
+
+model SubscriptionInvoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @db.Uuid
+  subscriptionId String        @db.Uuid
+  number         String
+  amount         Decimal       @db.Decimal(12, 2)
+  currency       String        @default("USD") @db.Char(3)
+  status         InvoiceStatus @default(OPEN)
+  dueDate        DateTime      @db.Date
+  paidAt         DateTime?
+  createdAt      DateTime      @default(now())
+
+  @@unique([tenantId, number])
+  @@map("subscription_invoices")
+}
+
+model AuditLog {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  actorUserId      String?  @db.Uuid
+  actorMembershipId String? @db.Uuid
+  action           String
+  entityType       String
+  entityId         String?
+  requestId        String?
+  ipAddress        String?
+  userAgent        String?
+  before           Json?
+  after            Json?
+  metadata         Json?
+  previousHash     String?
+  hash             String
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String?      @db.Uuid
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  availableAt   DateTime     @default(now())
+  processedAt   DateTime?
+  lastError     String?
+  createdAt     DateTime     @default(now())
+
+  @@index([status, availableAt])
+  @@index([tenantId])
+  @@map("outbox_events")
+}
+
+model IdempotencyKey {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @db.Uuid
+  key            String
+  requestHash    String
+  status         IdempotencyStatus @default(IN_PROGRESS)
+  responseStatus Int?
+  responseBody   Json?
+  expiresAt      DateTime
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([tenantId, key])
+  @@map("idempotency_keys")
+}
+
+model NumberSequence {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  key       String
+  prefix    String?
+  nextValue Int      @default(1)
+  padding   Int      @default(4)
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, key])
+  @@map("number_sequences")
+}
+
+model Location {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  name         String
+  code         String
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  state        String?
+  postalCode   String?
+  country      String?
+  timezone     String   @default("UTC")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("locations")
+}
+
+model Department {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  name              String
+  code              String
+  parentId          String?  @db.Uuid
+  managerEmployeeId String?  @db.Uuid
+  description       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("departments")
+}
+
+model Position {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  title        String
+  code         String
+  departmentId String?  @db.Uuid
+  grade        String?
+  description  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("positions")
+}
+
+model WorkSchedule {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  code        String
+  timezone    String   @default("UTC")
+  weeklyHours Decimal  @default(40) @db.Decimal(5, 2)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("work_schedules")
+}
+
+model WorkScheduleDay {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  scheduleId   String @db.Uuid
+  dayOfWeek    Int
+  isWorkingDay Boolean @default(true)
+  startTime    String @default("09:00")
+  endTime      String @default("17:00")
+  breakMinutes Int    @default(60)
+
+  @@unique([scheduleId, dayOfWeek])
+  @@map("work_schedule_days")
+}
+
+model Holiday {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  name       String
+  date       DateTime @db.Date
+  locationId String?  @db.Uuid
+  recurring  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, date, name, locationId])
+  @@map("holidays")
+}
+
+model Employee {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenantId          String         @db.Uuid
+  employeeNumber    String
+  firstName         String
+  lastName          String
+  email             String?
+  personalEmail     String?
+  phone             String?
+  dateOfBirth       DateTime?      @db.Date
+  gender            String?
+  nationalId        String?
+  addressLine1      String?
+  addressLine2      String?
+  city              String?
+  state             String?
+  postalCode        String?
+  country           String?
+  departmentId      String?        @db.Uuid
+  positionId        String?        @db.Uuid
+  locationId        String?        @db.Uuid
+  managerEmployeeId String?        @db.Uuid
+  workScheduleId    String?        @db.Uuid
+  employmentType    EmploymentType @default(FULL_TIME)
+  hireDate          DateTime       @db.Date
+  probationEndDate  DateTime?      @db.Date
+  terminationDate   DateTime?      @db.Date
+  terminationType   String?
+  terminationReason String?
+  status            EmployeeStatus @default(ACTIVE)
+  userId            String?        @db.Uuid
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  deletedAt         DateTime?
+
+  @@unique([tenantId, employeeNumber])
+  @@index([tenantId, status])
+  @@index([tenantId, departmentId])
+  @@index([tenantId, managerEmployeeId])
+  @@map("employees")
+}
+
+model EmploymentHistory {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @db.Uuid
+  employeeId   String               @db.Uuid
+  changeType   EmploymentChangeType
+  effectiveDate DateTime              @db.Date
+  before       Json?
+  after        Json?
+  note         String?
+  createdByUserId String?            @db.Uuid
+  createdAt    DateTime             @default(now())
+
+  @@index([tenantId, employeeId])
+  @@map("employment_history")
+}
+
+model EmergencyContact {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  employeeId   String   @db.Uuid
+  name         String
+  relationship String
+  phone        String
+  email        String?
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId, employeeId])
+  @@map("emergency_contacts")
+}
+
+model BankAccount {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @db.Uuid
+  employeeId             String   @db.Uuid
+  bankName               String
+  accountName            String
+  accountNumberEncrypted String
+  accountNumberLast4     String
+  routingNumberEncrypted String?
+  ibanEncrypted          String?
+  currency               String   @default("USD") @db.Char(3)
+  isPrimary              Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@index([tenantId, employeeId])
+  @@map("bank_accounts")
+}
+
+model AttendanceSession {
+  id               String                 @id @default(uuid()) @db.Uuid
+  tenantId         String                 @db.Uuid
+  employeeId       String                 @db.Uuid
+  scheduleId       String?                @db.Uuid
+  checkInAt        DateTime
+  checkOutAt       DateTime?
+  status           AttendanceSessionStatus @default(ACTIVE)
+  source           AttendanceSource       @default(WEB)
+  workedMinutes    Int?
+  overtimeMinutes  Int                     @default(0)
+  notes            String?
+  createdByUserId  String?                @db.Uuid
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([tenantId, employeeId, checkInAt])
+  @@index([tenantId, status])
+  @@map("attendance_sessions")
+}
+
+model AttendanceAdjustment {
+  id                   String           @id @default(uuid()) @db.Uuid
+  tenantId             String           @db.Uuid
+  employeeId           String           @db.Uuid
+  date                 DateTime         @db.Date
+  requestedCheckInAt   DateTime
+  requestedCheckOutAt  DateTime
+  reason               String
+  status               AdjustmentStatus @default(PENDING)
+  reviewedByUserId     String?          @db.Uuid
+  reviewedAt           DateTime?
+  reviewNote           String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@index([tenantId, status])
+  @@map("attendance_adjustments")
+}
+
+model AttendanceDailySummary {
+  id              String               @id @default(uuid()) @db.Uuid
+  tenantId        String               @db.Uuid
+  employeeId      String               @db.Uuid
+  date            DateTime             @db.Date
+  scheduledMinutes Int                 @default(0)
+  workedMinutes   Int                  @default(0)
+  overtimeMinutes Int                  @default(0)
+  status          AttendanceDayStatus   @default(PRESENT)
+  leaveTypeId     String?              @db.Uuid
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([tenantId, employeeId, date])
+  @@map("attendance_daily_summaries")
+}
+
+model LeaveType {
+  id                        String   @id @default(uuid()) @db.Uuid
+  tenantId                  String   @db.Uuid
+  name                      String
+  code                      String
+  color                     String   @default("#2563eb")
+  requiresApproval          Boolean  @default(true)
+  allowHalfDay              Boolean  @default(true)
+  requiresDocumentAfterDays Int      @default(0)
+  description               String?
+  isActive                  Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("leave_types")
+}
+
+model LeavePolicy {
+  id                     String            @id @default(uuid()) @db.Uuid
+  tenantId               String            @db.Uuid
+  leaveTypeId            String            @db.Uuid
+  locationId             String?           @db.Uuid
+  employmentType         EmploymentType?
+  accrualMethod          AccrualMethod     @default(MONTHLY_ACCRUAL)
+  accrualFrequency       AccrualFrequency  @default(MONTHLY)
+  accrualRateDays        Decimal           @default(1.75) @db.Decimal(6, 2)
+  entitlementDays        Decimal           @default(21) @db.Decimal(6, 2)
+  maxCarryOverDays       Decimal           @default(5) @db.Decimal(6, 2)
+  carryOverExpiryMonths  Int               @default(3)
+  probationEligible      Boolean           @default(false)
+  negativeBalanceAllowed Boolean           @default(false)
+  effectiveFrom          DateTime          @db.Date
+  effectiveTo            DateTime?         @db.Date
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  @@index([tenantId, leaveTypeId])
+  @@map("leave_policies")
+}
+
+model LeaveBalance {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  employeeId     String   @db.Uuid
+  leaveTypeId    String   @db.Uuid
+  year           Int
+  entitledDays   Decimal  @default(0) @db.Decimal(7, 2)
+  accruedDays    Decimal  @default(0) @db.Decimal(7, 2)
+  carryOverDays  Decimal  @default(0) @db.Decimal(7, 2)
+  usedDays       Decimal  @default(0) @db.Decimal(7, 2)
+  pendingDays    Decimal  @default(0) @db.Decimal(7, 2)
+  adjustmentDays Decimal  @default(0) @db.Decimal(7, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([tenantId, employeeId, leaveTypeId, year])
+  @@map("leave_balances")
+}
+
+model LeaveRequest {
+  id                        String            @id @default(uuid()) @db.Uuid
+  tenantId                  String            @db.Uuid
+  employeeId                String            @db.Uuid
+  leaveTypeId               String            @db.Uuid
+  startDate                 DateTime          @db.Date
+  endDate                   DateTime          @db.Date
+  startHalfDay              Boolean           @default(false)
+  endHalfDay                Boolean           @default(false)
+  totalDays                 Decimal           @db.Decimal(6, 2)
+  reason                    String
+  handoverNote              String?
+  status                    LeaveRequestStatus @default(PENDING)
+  currentApproverEmployeeId String?           @db.Uuid
+  submittedAt               DateTime          @default(now())
+  decidedAt                 DateTime?
+  cancelledAt               DateTime?
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  @@index([tenantId, status])
+  @@index([tenantId, employeeId, startDate])
+  @@map("leave_requests")
+}
+
+model LeaveRequestDay {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @db.Uuid
+  leaveRequestId String         @db.Uuid
+  date           DateTime       @db.Date
+  portion        LeaveDayPortion @default(FULL)
+  days           Decimal        @db.Decimal(4, 2)
+
+  @@unique([leaveRequestId, date])
+  @@map("leave_request_days")
+}
+
+model LeaveApproval {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenantId          String         @db.Uuid
+  leaveRequestId    String         @db.Uuid
+  approverEmployeeId String?       @db.Uuid
+  approverUserId    String?        @db.Uuid
+  decision          ApprovalStatus @default(PENDING)
+  note              String?
+  createdAt         DateTime       @default(now())
+
+  @@index([tenantId, leaveRequestId])
+  @@map("leave_approvals")
+}
+
+model LeaveLedger {
+  id              String               @id @default(uuid()) @db.Uuid
+  tenantId        String               @db.Uuid
+  employeeId      String               @db.Uuid
+  leaveTypeId     String               @db.Uuid
+  date            DateTime             @db.Date
+  deltaDays       Decimal              @db.Decimal(7, 2)
+  entryType       LeaveLedgerEntryType
+  referenceType   String?
+  referenceId     String?              @db.Uuid
+  note            String?
+  createdByUserId String?              @db.Uuid
+  createdAt       DateTime             @default(now())
+
+  @@index([tenantId, employeeId, leaveTypeId])
+  @@map("leave_ledger")
+}
+
+model SalaryComponent {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  tenantId            String                    @db.Uuid
+  name                String
+  code                String
+  type                ComponentType
+  calculationType     ComponentCalculationType  @default(FIXED)
+  defaultAmount       Decimal                   @default(0) @db.Decimal(16, 4)
+  defaultPercentage   Decimal                   @default(0) @db.Decimal(8, 4)
+  taxable             Boolean                   @default(true)
+  pensionable         Boolean                   @default(false)
+  isActive            Boolean                   @default(true)
+  sortOrder           Int                       @default(0)
+  description         String?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("salary_components")
+}
+
+model SalaryStructure {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  name        String
+  code        String
+  description String?
+  status      StructureStatus @default(DRAFT)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("salary_structures")
+}
+
+model SalaryStructureComponent {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  structureId        String   @db.Uuid
+  componentId        String   @db.Uuid
+  amountOverride     Decimal? @db.Decimal(16, 4)
+  percentageOverride Decimal? @db.Decimal(8, 4)
+  sortOrder          Int      @default(0)
+
+  @@unique([structureId, componentId])
+  @@map("salary_structure_components")
+}
+
+model EmployeeSalaryAssignment {
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @db.Uuid
+  employeeId      String          @db.Uuid
+  structureId     String          @db.Uuid
+  baseSalary      Decimal         @db.Decimal(16, 4)
+  currency        String          @default("USD") @db.Char(3)
+  effectiveFrom   DateTime        @db.Date
+  effectiveTo     DateTime?       @db.Date
+  status          AssignmentStatus @default(ACTIVE)
+  createdByUserId String?         @db.Uuid
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([tenantId, employeeId, effectiveFrom])
+  @@map("employee_salary_assignments")
+}
+
+model PayrollPeriod {
+  id        String              @id @default(uuid()) @db.Uuid
+  tenantId  String              @db.Uuid
+  year      Int
+  month     Int
+  startDate DateTime            @db.Date
+  endDate   DateTime            @db.Date
+  payDate   DateTime            @db.Date
+  status    PayrollPeriodStatus @default(OPEN)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@unique([tenantId, year, month])
+  @@map("payroll_periods")
+}
+
+model PayrollRun {
+  id                  String           @id @default(uuid()) @db.Uuid
+  tenantId            String           @db.Uuid
+  periodId            String           @db.Uuid
+  name                String
+  status              PayrollRunStatus @default(DRAFT)
+  preparedByUserId    String           @db.Uuid
+  calculatedAt        DateTime?
+  approvedByUserId    String?          @db.Uuid
+  approvedAt          DateTime?
+  finalizedByUserId   String?          @db.Uuid
+  finalizedAt         DateTime?
+  totalGross          Decimal          @default(0) @db.Decimal(16, 2)
+  totalDeductions     Decimal          @default(0) @db.Decimal(16, 2)
+  totalNet            Decimal          @default(0) @db.Decimal(16, 2)
+  totalEmployerCost   Decimal          @default(0) @db.Decimal(16, 2)
+  currency            String           @default("USD") @db.Char(3)
+  ruleSnapshot        Json?
+  failureReason       String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@index([tenantId, periodId])
+  @@index([tenantId, status])
+  @@map("payroll_runs")
+}
+
+model PayrollRunEmployee {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @db.Uuid
+  payrollRunId    String                @db.Uuid
+  employeeId      String                @db.Uuid
+  baseSalary      Decimal               @db.Decimal(16, 4)
+  grossPay        Decimal               @default(0) @db.Decimal(16, 2)
+  totalDeductions Decimal               @default(0) @db.Decimal(16, 2)
+  netPay          Decimal               @default(0) @db.Decimal(16, 2)
+  employerCost    Decimal               @default(0) @db.Decimal(16, 2)
+  currency        String                @default("USD") @db.Char(3)
+  status          PayrollEmployeeStatus @default(PENDING)
+  breakdown       Json?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([payrollRunId, employeeId])
+  @@index([tenantId, employeeId])
+  @@map("payroll_run_employees")
+}
+
+model PayrollRunLine {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  tenantId            String                    @db.Uuid
+  payrollRunId        String                    @db.Uuid
+  runEmployeeId       String                    @db.Uuid
+  componentId         String?                   @db.Uuid
+  description         String
+  type                ComponentType
+  calculationType     ComponentCalculationType?
+  quantity            Decimal?                  @db.Decimal(16, 4)
+  rate                Decimal?                  @db.Decimal(16, 4)
+  amount              Decimal                   @db.Decimal(16, 2)
+  taxable             Boolean                   @default(true)
+  employerContribution Boolean                  @default(false)
+  sortOrder           Int                       @default(0)
+  createdAt           DateTime                  @default(now())
+
+  @@index([tenantId, payrollRunId])
+  @@index([runEmployeeId])
+  @@map("payroll_run_lines")
+}
+
+model PayrollAdjustment {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  payrollRunId    String         @db.Uuid
+  employeeId      String         @db.Uuid
+  componentId     String?        @db.Uuid
+  description     String
+  amount          Decimal        @db.Decimal(16, 2)
+  kind            AdjustmentKind
+  reason          String
+  createdByUserId String         @db.Uuid
+  createdAt       DateTime       @default(now())
+
+  @@index([tenantId, payrollRunId])
+  @@map("payroll_adjustments")
+}
+
+model Payslip {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  payrollRunId    String   @db.Uuid
+  runEmployeeId   String   @db.Uuid
+  employeeId      String   @db.Uuid
+  payslipNumber   String
+  periodStart     DateTime @db.Date
+  periodEnd       DateTime @db.Date
+  payDate         DateTime @db.Date
+  grossPay        Decimal  @db.Decimal(16, 2)
+  totalDeductions Decimal  @db.Decimal(16, 2)
+  netPay          Decimal  @db.Decimal(16, 2)
+  currency        String   @default("USD") @db.Char(3)
+  snapshot        Json
+  issuedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@unique([payrollRunId, employeeId])
+  @@unique([tenantId, payslipNumber])
+  @@map("payslips")
+}
+
+model JobRequisition {
+  id                     String           @id @default(uuid()) @db.Uuid
+  tenantId               String           @db.Uuid
+  title                  String
+  departmentId           String?          @db.Uuid
+  positionId             String?          @db.Uuid
+  locationId             String?          @db.Uuid
+  hiringManagerEmployeeId String?         @db.Uuid
+  employmentType         EmploymentType   @default(FULL_TIME)
+  openings               Int              @default(1)
+  description            String
+  requirements           String?
+  salaryMin              Decimal?         @db.Decimal(16, 2)
+  salaryMax              Decimal?         @db.Decimal(16, 2)
+  currency               String           @default("USD") @db.Char(3)
+  status                 RecruitmentStatus @default(OPEN)
+  closesAt               DateTime?        @db.Date
+  createdByUserId        String?          @db.Uuid
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  @@index([tenantId, status])
+  @@map("job_requisitions")
+}
+
+model Candidate {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  firstName  String
+  lastName   String
+  email      String
+  phone      String?
+  source     String?
+  resumeUrl  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, email])
+  @@map("candidates")
+}
+
+model Application {
+  id            String            @id @default(uuid()) @db.Uuid
+  tenantId      String            @db.Uuid
+  candidateId   String            @db.Uuid
+  requisitionId String            @db.Uuid
+  stage         ApplicationStage  @default(APPLIED)
+  status        ApplicationStatus @default(ACTIVE)
+  notes         String?
+  appliedAt     DateTime          @default(now())
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@unique([candidateId, requisitionId])
+  @@index([tenantId, requisitionId, stage])
+  @@map("applications")
+}
+
+model Interview {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  tenantId             String                   @db.Uuid
+  applicationId        String                   @db.Uuid
+  interviewerEmployeeId String                   @db.Uuid
+  scheduledAt          DateTime
+  durationMinutes      Int                      @default(60)
+  mode                 InterviewMode            @default(VIDEO)
+  notes                String?
+  status               InterviewStatus          @default(SCHEDULED)
+  score                Int?
+  recommendation       InterviewRecommendation?
+  feedback             String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  @@index([tenantId, applicationId])
+  @@map("interviews")
+}
+
+model Offer {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  positionId    String?     @db.Uuid
+  departmentId  String?     @db.Uuid
+  baseSalary    Decimal     @db.Decimal(16, 4)
+  currency      String      @default("USD") @db.Char(3)
+  startDate     DateTime    @db.Date
+  expiresAt     DateTime    @db.Date
+  status        OfferStatus @default(DRAFT)
+  notes         String?
+  createdByUserId String?   @db.Uuid
+  decidedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([tenantId, applicationId])
+  @@map("offers")
+}
+
+model OnboardingTemplate {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  name         String
+  departmentId String?  @db.Uuid
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("onboarding_templates")
+}
+
+model OnboardingTemplateTask {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  templateId    String   @db.Uuid
+  title         String
+  description   String?
+  category      String   @default("HR")
+  dueOffsetDays Int      @default(0)
+  assigneeRole  String   @default("HR")
+  sortOrder     Int      @default(0)
+
+  @@index([tenantId, templateId])
+  @@map("onboarding_template_tasks")
+}
+
+model OnboardingInstance {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @db.Uuid
+  employeeId  String           @db.Uuid
+  templateId  String?          @db.Uuid
+  startDate   DateTime         @db.Date
+  status      OnboardingStatus @default(PENDING)
+  completedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([tenantId, employeeId])
+  @@map("onboarding_instances")
+}
+
+model OnboardingTask {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @db.Uuid
+  onboardingId String     @db.Uuid
+  title        String
+  description  String?
+  category     String     @default("HR")
+  dueDate      DateTime?  @db.Date
+  assigneeRole String     @default("HR")
+  status       TaskStatus @default(PENDING)
+  completedAt  DateTime?
+  sortOrder    Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([tenantId, onboardingId])
+  @@map("onboarding_tasks")
+}
+
+model OffboardingInstance {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @db.Uuid
+  employeeId     String            @db.Uuid
+  lastWorkingDate DateTime          @db.Date
+  reason         String
+  status         OffboardingStatus @default(PENDING)
+  completedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([tenantId, employeeId])
+  @@map("offboarding_instances")
+}
+
+model OffboardingTask {
+  id              String     @id @default(uuid()) @db.Uuid
+  tenantId        String     @db.Uuid
+  offboardingId  String     @db.Uuid
+  title           String
+  category        String     @default("HR")
+  assigneeRole    String     @default("HR")
+  status          TaskStatus @default(PENDING)
+  completedAt     DateTime?
+  sortOrder       Int        @default(0)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([tenantId, offboardingId])
+  @@map("offboarding_tasks")
+}
+
+model PerformanceCycle {
+  id        String                 @id @default(uuid()) @db.Uuid
+  tenantId  String                 @db.Uuid
+  name      String
+  startDate DateTime               @db.Date
+  endDate   DateTime               @db.Date
+  status    PerformanceCycleStatus @default(DRAFT)
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+
+  @@index([tenantId])
+  @@map("performance_cycles")
+}
+
+model Goal {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @db.Uuid
+  cycleId     String?    @db.Uuid
+  employeeId  String     @db.Uuid
+  title       String
+  description String?
+  target      String
+  weight      Int        @default(100)
+  dueDate     DateTime?  @db.Date
+  progress    Int        @default(0)
+  status      GoalStatus @default(DRAFT)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([tenantId, employeeId])
+  @@map("goals")
+}
+
+model PerformanceReview {
+  id                   String        @id @default(uuid()) @db.Uuid
+  tenantId             String        @db.Uuid
+  cycleId              String        @db.Uuid
+  employeeId           String        @db.Uuid
+  reviewerEmployeeId   String        @db.Uuid
+  type                 ReviewType    @default(MANAGER)
+  status               ReviewStatus  @default(DRAFT)
+  dueDate              DateTime?     @db.Date
+  overallRating        Decimal?      @db.Decimal(3, 2)
+  strengths            String?
+  improvements         String?
+  comments             String?
+  submittedAt          DateTime?
+  finalizedAt          DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@index([tenantId, cycleId])
+  @@index([tenantId, employeeId])
+  @@map("performance_reviews")
+}
+
+model TrainingCourse {
+  id             String              @id @default(uuid()) @db.Uuid
+  tenantId       String              @db.Uuid
+  title          String
+  code           String
+  description    String?
+  category       String?
+  durationHours  Decimal             @default(1) @db.Decimal(8, 2)
+  isMandatory    Boolean             @default(false)
+  status         TrainingCourseStatus @default(ACTIVE)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@unique([tenantId, code])
+  @@map("training_courses")
+}
+
+model TrainingSession {
+  id         String               @id @default(uuid()) @db.Uuid
+  tenantId   String               @db.Uuid
+  courseId   String               @db.Uuid
+  title      String
+  startsAt   DateTime
+  endsAt     DateTime
+  location   String?
+  capacity   Int?
+  status     TrainingSessionStatus @default(SCHEDULED)
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  @@index([tenantId, courseId])
+  @@map("training_sessions")
+}
+
+model TrainingEnrollment {
+  id            String           @id @default(uuid()) @db.Uuid
+  tenantId      String           @db.Uuid
+  sessionId     String           @db.Uuid
+  employeeId    String           @db.Uuid
+  status        EnrollmentStatus @default(ENROLLED)
+  score         Decimal?         @db.Decimal(5, 2)
+  completedAt   DateTime?
+  certificateId String?          @db.Uuid
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([sessionId, employeeId])
+  @@index([tenantId, employeeId])
+  @@map("training_enrollments")
+}
+
+model TrainingCertificate {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  enrollmentId String    @db.Uuid
+  number       String
+  issuedAt     DateTime  @default(now())
+  expiresAt    DateTime? @db.Date
+
+  @@unique([tenantId, number])
+  @@map("training_certificates")
+}
+
+model Document {
+  id               String             @id @default(uuid()) @db.Uuid
+  tenantId         String             @db.Uuid
+  employeeId       String?            @db.Uuid
+  title            String
+  category         DocumentCategory   @default(OTHER)
+  visibility       DocumentVisibility @default(PRIVATE)
+  fileName         String
+  storageKey       String             @unique
+  mimeType         String
+  sizeBytes        Int
+  checksum         String
+  version          Int                @default(1)
+  entityType       String?
+  entityId         String?            @db.Uuid
+  uploadedByUserId String             @db.Uuid
+  status           DocumentStatus     @default(ACTIVE)
+  expiresAt        DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  deletedAt        DateTime?
+
+  @@index([tenantId, employeeId])
+  @@index([tenantId, category])
+  @@map("documents")
+}
+
+model DocumentAccessLog {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @db.Uuid
+  documentId String              @db.Uuid
+  userId     String              @db.Uuid
+  action     DocumentAccessAction
+  ipAddress  String?
+  createdAt  DateTime            @default(now())
+
+  @@index([tenantId, documentId])
+  @@map("document_access_logs")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([tenantId, userId, readAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  userId       String   @db.Uuid
+  category     String
+  emailEnabled Boolean  @default(true)
+  inAppEnabled Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, userId, category])
+  @@map("notification_preferences")
+}
+
+model ReportExport {
+  id              String       @id @default(uuid()) @db.Uuid
+  tenantId        String       @db.Uuid
+  reportType      String
+  format          String
+  status          ExportStatus @default(PENDING)
+  filters         Json?
+  fileName        String?
+  storageKey      String?
+  rowCount        Int?
+  requestedByUserId String     @db.Uuid
+  completedAt     DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@index([tenantId, requestedByUserId])
+  @@map("report_exports")
+}

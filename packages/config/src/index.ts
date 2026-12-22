@@ -1,0 +1,31 @@
+export const APP_NAME = "HRMS";
+export const API_PREFIX = "api/v1";
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
+export const ACCESS_TOKEN_TTL_SECONDS = 900;
+export const REFRESH_TOKEN_TTL_DAYS = 7;
+export const REFRESH_COOKIE_NAME = "hrms_refresh";
+export const CSRF_COOKIE_NAME = "hrms_csrf";
+export const CSRF_HEADER_NAME = "x-csrf-token";
+export const IDEMPOTENCY_HEADER = "idempotency-key";
+export const QUEUES = {
+  EMAIL: "email",
+  NOTIFICATIONS: "notifications",
+  OUTBOX: "outbox",
+  PAYROLL: "payroll",
+  REPORTS: "reports",
+  MAINTENANCE: "maintenance",
+} as const;
+export const DEFAULT_TIMEZONE = "UTC";
+export const DEFAULT_CURRENCY = "USD";
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_DOCUMENT_MIME_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+] as const;

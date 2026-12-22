@@ -1,0 +1,37 @@
+services:
+  postgres:
+    build:
+      context: ./infra/postgres
+    image: hrms-postgres:local
+    container_name: hrms-postgres
+    environment:
+      POSTGRES_DB: hrms
+      POSTGRES_USER: hrms_owner
+      POSTGRES_PASSWORD: hrms_owner_password
+    ports:
+      - "55432:5432"
+    volumes:
+      - hrms_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrms_owner -d hrms"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: hrms-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "56379:6379"
+    volumes:
+      - hrms_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  hrms_postgres_data:
+  hrms_redis_data:
