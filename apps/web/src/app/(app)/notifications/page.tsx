@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox, Select } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/input";
 import { DataTable, Pagination, type Column } from "@/components/ui/table";
 import { FormDialog, type FieldDef } from "@/components/ui/form-dialog";
 import { ErrorState, PageHeader } from "@/components/ui/misc";

@@ -30,7 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, type Column } from "@/components/ui/table";
 import { FormDialog, type FieldDef } from "@/components/ui/form-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ErrorState, FormRow, PageHeader, Spinner } from "@/components/ui/misc";
+import { ErrorState, PageHeader, Spinner } from "@/components/ui/misc";
 
 const EMPLOYMENT_TYPES = ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "TEMPORARY"].map((value) => ({
   value,

@@ -485,7 +485,7 @@ interface RoleBrief {
 function useRoles() {
   return useQuery({
     queryKey: ["access", "roles"],
-    queryFn: () => api.one<RoleBrief[]>("/access/roles"),
+    queryFn: () => api.one<RoleBrief[]>("/roles"),
   });
 }
 
@@ -500,15 +500,15 @@ function MembersTab() {
   const [inviteLink, setInviteLink] = React.useState<string | null>(null);
 
   const rolesQuery = useRoles();
-  const roles = rolesQuery.data ?? [];
+  const roles = React.useMemo(() => rolesQuery.data ?? [], [rolesQuery.data]);
   const membersQuery = useQuery({
     queryKey: ["access", "members"],
-    queryFn: () => api.one<Record<string, any>[]>("/access/members"),
+    queryFn: () => api.one<Record<string, any>[]>("/members"),
     enabled: canManageMembers,
   });
   const invitationsQuery = useQuery({
     queryKey: ["access", "invitations"],
-    queryFn: () => api.one<Record<string, any>[]>("/access/invitations"),
+    queryFn: () => api.one<Record<string, any>[]>("/invitations"),
     enabled: canManageInvites,
   });
 
@@ -741,7 +741,7 @@ function MemberDialog({
     setSaving(true);
     setError(null);
     try {
-      await api.patch(`/access/members/${member.id}`, parsed.data);
+      await api.patch(`/members/${member.id}`, parsed.data);
       toast.success("Member updated");
       await onSaved();
     } catch (err) {
@@ -812,7 +812,7 @@ function RolesTab() {
   const rolesQuery = useRoles();
   const permissionsQuery = useQuery({
     queryKey: ["access", "permissions"],
-    queryFn: () => api.one<PermissionRow[]>("/access/permissions"),
+    queryFn: () => api.one<PermissionRow[]>("/permissions"),
   });
   const [dialogRole, setDialogRole] = React.useState<RoleBrief | null | undefined>(undefined);
   const [deleteRole, setDeleteRole] = React.useState<RoleBrief | null>(null);
@@ -913,7 +913,7 @@ function RolesTab() {
             destructive
             onConfirm={async () => {
               if (!deleteRole) return;
-              await api.delete(`/access/roles/${deleteRole.id}`);
+              await api.delete(`/roles/${deleteRole.id}`);
               toast.success("Role deleted");
               await invalidate();
             }}
@@ -992,8 +992,8 @@ function RoleDialog({
     setSaving(true);
     setError(null);
     try {
-      if (role) await api.patch(`/access/roles/${role.id}`, parsed.data);
-      else await api.post("/access/roles", parsed.data);
+      if (role) await api.patch(`/roles/${role.id}`, parsed.data);
+      else await api.post("/roles", parsed.data);
       toast.success(role ? "Role updated" : "Role created");
       await onSaved();
     } catch (err) {
@@ -1117,7 +1117,7 @@ function BillingTab() {
     queryFn: () => api.list<Record<string, any>>("/billing/invoices", invoiceParams),
   });
 
-  const plans = plansQuery.data ?? [];
+  const plans = React.useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
   const bundle = subscriptionQuery.data;
   const subscription = bundle?.subscription ?? null;
   const plan = bundle?.plan ?? null;

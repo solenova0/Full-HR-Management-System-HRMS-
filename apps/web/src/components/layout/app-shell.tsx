@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, ChevronDown, LogOut, Menu, ShieldCheck, UserRound, X } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -106,7 +106,6 @@ function UnreadBell() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { session, signOut } = useSession();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const current = findNavItem(pathname);

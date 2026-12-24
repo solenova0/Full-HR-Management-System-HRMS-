@@ -128,7 +128,6 @@ export default function OrganizationPage() {
 }
 
 function DepartmentsTab() {
-  const { can } = useSession();
   const departments = useDepartmentsOptions();
   const managers = useEmployeeOptions();
   const [refreshKey, setRefreshKey] = React.useState(0);
