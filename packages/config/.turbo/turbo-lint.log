@@ -1,4 +1,0 @@
-
-> @hrms/config@1.0.0 lint /home/solana/Documents/Full-HR-Management-System-HRMS-/packages/config
-> tsc -p tsconfig.json --noEmit
-
