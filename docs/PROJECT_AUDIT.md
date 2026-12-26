@@ -1,26 +1,28 @@
 # Project Audit — Full HR Management System (HRMS)
 
-**Audit date:** 2026-12-21
+**Original audit date:** 2026-12-21 (empty repository, pre-implementation)
+**Refreshed audit date:** 2026-12-26 (post-implementation QA pass)
 **Repository:** `/home/solana/Documents/Full-HR-Management-System-HRMS-`
 **Remote:** `https://github.com/solenova0/Full-HR-Management-System-HRMS-.git`
 **Branch:** `main`
-**Auditor:** opencode
-**Status:** Architecture and design phase — no implementation started
+**Status:** Core implementation complete and functionally verified; conditional
+staging readiness. SRS mapping still `BLOCKED`.
 
 ---
 
 ## 1. Audit Scope and Method
 
-This audit establishes the starting state of the repository before any design or
-implementation work begins. The following checks were performed:
-
-- Directory listing of the working tree, including hidden files.
-- Git state: commits, branches, tags, remotes, stashes, and object store.
-- Remote repository inspection via `git ls-remote` and the GitHub web endpoint.
-- Search of the workspace, home directory, Downloads, Desktop, and Documents for
-  the SRS, master prompt, and any HRMS-related source or documentation.
-- Review of local agent session records for a previously supplied SRS.
-- Review of the master prompt supplied in chat on 2026-12-21.
+- Repository/git inspection (`git status`, `git log`, `git ls-remote`).
+- Route/model/page/worker inventory (20 API module dirs, 25 web route pages,
+  72 Prisma models, 53 enums, ~216 route decorators).
+- Configuration/security review (auth, RBAC, RLS, uploads, queues, storage).
+- Executed commands: `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`,
+  `pnpm test:e2e`, Prisma validate/deploy/seed, `pnpm audit --prod --audit-level
+  high`, Gitleaks, `docker compose config -q`, backup/restore drill, and live
+  API workflow/negative checks against PostgreSQL/Redis.
+- Documentation review and traceability refresh on 2026-12-26.
+- Original 2026-12-21 audit found an empty repository (zero commits/files); all
+  current functionality was added afterward.
 
 ---
 
@@ -28,17 +30,12 @@ implementation work begins. The following checks were performed:
 
 | Input | Status | Notes |
 |---|---|---|
-| Master prompt / build brief | **Received** | Supplied in chat on 2026-12-21. Saved for reference as `docs/MASTER_PROMPT.md`. |
-| Final QA and release audit brief | **Received** | Supplied in chat on 2026-12-21. Saved as `docs/QA_AUDIT_PROMPT.md`; incorporated into Phase 9 and continuous QA gates. |
-| Software Requirements Specification (SRS) | **NOT RECEIVED** | The master prompt repeatedly refers to an "accompanying SRS" as the authoritative product requirements document. It was not supplied in chat and does not exist in the repository or local files. |
-| Starter code or existing implementation | Not present | Repository is empty. |
-| Branding, design system, or UI references | Not present | To be established during implementation unless the SRS supplies them. |
-| Deployment constraints / target environment | Not stated | Assumed containerized environment; confirm before deployment phase. |
-
-> **Blocking note:** SRS-specific requirement IDs, priority classifications,
-> jurisdiction-specific payroll rules, and acceptance criteria cannot be finalized
-> until the SRS is supplied. Documents in `docs/` therefore use `MP-*` identifiers
-> derived from the master prompt and mark SRS mapping as `BLOCKED`.
+| Master prompt / build brief | Received 2026-12-21 | Preserved as `docs/MASTER_PROMPT.md`; working requirements baseline |
+| Final QA and release audit brief | Received 2026-12-21 | Preserved as `docs/QA_AUDIT_PROMPT.md` |
+| Software Requirements Specification (SRS) | **NOT RECEIVED** | `docs/SRS.md` placeholder; `GOV-001` `BLOCKED` |
+| Starter code | None | Repository was empty pre-implementation |
+| Branding/design system | None supplied | Implemented functional Tailwind UI primitives |
+| Deployment constraints/target environment | Not stated | Compose + Docker deployment guide provided; staging TBD |
 
 ---
 
@@ -46,223 +43,178 @@ implementation work begins. The following checks were performed:
 
 | Item | Finding |
 |---|---|
-| Working tree files | None (before this documentation set) |
-| Tracked files | None |
-| Commits | 0 (no commits yet) |
-| Branches | None (unborn `main`) |
-| Tags | None |
-| Stashes | None |
-| Submodules | None |
-| Git LFS | Not configured |
-| Remote refs | None |
-| Remote contents | GitHub reports "This repository is empty" |
-| CI configuration | None |
-| Dependency manifests | None |
-| Tests | None |
-| Documentation | Only the new `docs/` design set |
-| Database schema/migrations | None |
-| Environment/config files | None |
-
-### Git details
-
-- `git status` reports: `On branch main`, `No commits yet`, `nothing to commit`.
-- `git log --all` produces no output.
-- `git ls-remote origin` returns no refs.
-- The only pre-existing files were inside `.git/` (repository metadata and hooks).
-- The remote is reachable (HTTP 200) but contains no commits or files.
+| Working tree | Implemented monorepo (`apps/api`, `apps/web`, `packages/*`, `infra/*`, `.github/*`, `docs/*`) |
+| Git | Branch `main`, prior HEAD `0273468`; current QA/docs/DevOps edits uncommitted (commit only when explicitly requested) |
+| CI workflows | Quality/E2E, Docker build/push, production audit + Gitleaks workflows present |
+| Dependency manifests | Root + workspace `package.json`, `pnpm-lock.yaml`; transitive security overrides |
+| Tests | API Jest 3 suites/15 tests; web Vitest 3 files/11 tests; Playwright smoke 3 tests |
+| Documentation | Full docs set + QA/completion reports present |
+| Database | Prisma schema (72 models/53 enums), 1 migration with forced RLS/composite FKs/partial indexes/exclusion constraint, seed |
+| Environment/config | `.env.example` complete for API/web/worker/storage/mail/queue; local-only defaults |
 
 ---
 
 ## 4. Existing Architecture and Functionality
 
-**There is no existing application architecture or functionality.**
+**Stack:** pnpm/Turborepo, NestJS 11 API + worker, Next.js 16/React 19 web,
+Prisma/PostgreSQL 17, Redis/BullMQ, MinIO/S3 + local storage, SMTP/Mailpit,
+Caddy reverse proxy, Docker Compose, GitHub Actions.
 
-No source code, API routes, UI, background jobs, database models, migrations,
-seed data, authentication, tests, scripts, containers, or deployment
-configuration exist in this repository. There is nothing to run, build, or
-regression-test at this time.
+**Implemented modules:** auth, access (RBAC/members/roles), health, organization,
+employees, documents, attendance, leave, payroll, recruitment, onboarding,
+offboarding, performance, training, notifications, settings, subscriptions
+(billing controller), reports, audit, workers.
 
-### Existing assets to preserve
+**Verified live:** registration/tenant bootstrap; invitations/role logins;
+login/refresh; RBAC negative checks; cross-tenant 404 isolation; employee
+create/update/emergency contacts/encrypted bank accounts; document upload/
+download/access logs; attendance check-in/out + duplicate 409; leave request/
+approval/balance; payroll assignment/period/run/calculate/submit/approval
+(owner self-approval 403 separation-of-duties)/finalize/payslips; 8 report types
++ CSV export; recruitment through hire (`EMP-0004`); onboarding/offboarding
+instances/tasks; performance cycle/goal/review; training completion/certificate;
+billing plans; audit verify; health probes; backup/restore drill.
 
-None. There are no user-authored application files, generated assets,
-configuration files, or history to protect. The `.git` directory and its remote
-configuration are the only pre-existing artifacts and must be retained.
-
-### Preservation rules for future work
-
-Because the repository is empty today, the risk of overwriting existing work is
-currently zero. To keep it that way:
-
-1. Before each implementation phase, re-run `git status` and confirm the working
-   tree matches the expected state.
-2. Never delete or rewrite files that were not created in the current task.
-3. Never force-push, rebase, or reset shared history without explicit approval.
-4. Add new functionality additively; avoid replacing existing modules wholesale.
-5. Commit only when explicitly requested.
-6. If starter code or documents are added later, treat them as authoritative
-   inputs and reconcile the design documents against them before coding.
-7. Preserve this audit and all design documents as living records; update them
-   as implementation proceeds.
+**Assets to preserve:** migration with RLS policies, demo seed, shared contracts,
+workflow files, deployment scripts, design and QA reports. Keep Compose project
+name unset for existing-container compatibility.
 
 ---
 
-## 5. Missing Functionality (Required by Master Prompt)
+## 5. Missing / Partial Functionality
 
-The master prompt requires a complete, production-oriented HRMS. None of the
-following exists yet:
+### Implemented but not fully verified
+- Worker/outbox/email end-to-end delivery; S3/MinIO runtime storage (local
+  driver exercised); billing subscription lifecycle/invoice pay-void; custom
+  role lifecycle; suspension flows; transfer/promotion/termination lifecycle;
+  attendance adjustments/reports; leave reject/cancel/overlap live; payroll
+  adjustments/overtime integration; validation/CSP/rate-limit negative matrix;
+  role-specific browser UIs.
 
-### Platform and cross-cutting
-- Monorepo/workspace tooling, TypeScript configuration, linting, formatting.
-- Dockerfiles, Docker Compose, environment configuration, health checks.
-- CI/CD workflow, migration automation, backup and restore tooling.
-- Authentication, session management, tenant isolation, RBAC, audit logging.
-- API conventions, OpenAPI documentation, shared validation contracts.
-- Background job infrastructure, email delivery, object storage.
-- Observability, structured logging, error tracking.
-- Test infrastructure and test suites (unit, integration, frontend, E2E).
-- Seeding and development fixtures.
-- Full documentation set.
+### Partial
+- Leave balances/ledger work on approval; scheduled accrual/carryover missing.
+- Reports CSV/JSON exports work; XLSX/PDF and PDF payslips absent.
+- Plan/seat limits validated on plan changes; not enforced at employee/member
+  creation.
+- Onboarding auto-created on recruitment hire in code; not asserted live; no
+  auto-onboarding for direct employee creation; offboarding lacks exit
+  interviews and final settlement integration.
+- Audit hash-chain verify endpoint works; tamper simulation not tested.
+- Upload MIME/size/magic-byte checks work; malware scanning absent.
+- Health live/ready probes work; `/metrics` and alerting absent.
+- Playwright smoke covers login/navigation; 22 per-workflow E2E specs absent
+  (manual API flows cover most functionality).
 
-### Backend modules
-- AuthModule, TenantsModule, UsersModule, MembershipsModule, RolesModule,
-  PermissionsModule, OrganizationModule, EmployeesModule, AttendanceModule,
-  SchedulesModule, LeaveModule, PayrollModule, RecruitmentModule,
-  OnboardingModule, OffboardingModule, PerformanceModule, TrainingModule,
-  DocumentsModule, NotificationsModule, ReportsModule, AuditModule,
-  SettingsModule, SubscriptionsModule.
+### Not implemented (documented in `docs/KNOWN_ISSUES.md`)
+- Scheduled accrual, absence detection, retention cleanup, backup verification
+  jobs.
+- Malware scanner/quarantine, CSP for web responses, MFA/account lockout,
+  enforced email verification at login.
+- Automated integration/authorization/tenant-isolation/concurrency/failure-
+  injection/load suites and coverage thresholds.
+- Exit interviews/final settlement models, PDF/XLSX exports.
+- `/metrics`, centralized monitoring/alerting/log shipping.
+- Production/staging deployment with managed services and TLS domain.
 
-### Frontend feature modules
-- Authentication, Dashboard, Organization, Employees, Attendance, Leave,
-  Payroll, Recruitment, Onboarding, Offboarding, Performance, Training,
-  Documents, Reports, Notifications, Settings.
-
-### Deferred/externally dependent items
-- The accompanying SRS (authoritative requirements) has not been supplied.
-- Payroll tax/pension rules for a specific jurisdiction are not specified.
-- Subscription payment-provider integration is not specified beyond the module
-  requirement.
-- Branding and visual references are not specified.
+### Externally dependent
+- Authoritative SRS not supplied.
+- Managed PostgreSQL/Redis/S3/SMTP endpoints and TLS DNS domain not supplied.
+- Payment provider integration not specified beyond billing records.
 
 ---
 
-## 6. Technical Debt
+## 6. Technical Debt and Risks
 
-**None.** The repository is greenfield; there is no inherited code, legacy
-schema, dead code, or unresolved TODO/FIXME markers.
-
-Greenfield risks to manage instead:
-
-| Risk | Impact | Mitigation |
+| Risk / debt | Impact | Current mitigation / next action |
 |---|---|---|
-| Missing SRS | Requirements could be guessed or missed | Use `MP-*` baseline now; map SRS IDs before implementation sign-off |
-| Breadth of scope | Partial or shallow modules | Phase delivery with explicit exit criteria and traceability |
-| Payroll correctness risk | Financial errors | Versioned rules, Decimal arithmetic, independent calculation fixtures, snapshot finalization |
-| Tenant isolation risk | Cross-tenant data leakage | Defense in depth: JWT scope, repository filtering, PostgreSQL RLS, dedicated isolation tests |
-| Concurrency risk | Double approvals, duplicate attendance, lost updates | Transactions, row locks, unique/exclusion constraints, optimistic versioning, idempotency keys |
-| Security regressions | Data exposure | Security test suite in CI, threat-model checklist, dependency scanning |
-| Test debt under schedule pressure | Unverified features | Tests are part of each phase definition of done, not a final phase only |
+| Missing SRS | Acceptance mismatch | Traceability uses master prompt baseline; mark GOV-001 BLOCKED; map SRS when received |
+| Limited automated integration/security coverage | Regressions | Unit + smoke E2E + manual QA evidence; add committed integration/authz/isolation/concurrency suites and coverage gates |
+| No scheduled jobs | Stale balances/absence/retention | KI-002; add workers/cron jobs |
+| No malware scan | Malicious uploads | MIME/size/magic-byte checks only; add scanner/quarantine |
+| Hardening gaps | Security posture | Add CSP, MFA/lockout, enforced verification; KI-005 |
+| No metrics/alerting | Operational visibility | Health probes + structured logs; add metrics/alerts |
+| 8 moderate dev/build advisories | Supply chain (non-prod) | Prod audit clean; upgrade/replace as available; full audit tracked |
+| Worker/S3/Compose runtime unverified | Integration breakage in deployment | Run worker tests, Compose stack, staging deployment |
+| Limited UI/a11y tests | UI regressions/accessibility | Smoke E2E only; add per-workflow Playwright + axe |
+| Floating image tags/local credentials | Reproducibility/security | Pin tags in production, override credentials via secret manager |
 
 ---
 
-## 7. Security Weaknesses
+## 7. Security Posture
 
-No application exists, so there are no existing vulnerabilities. The following
-weaknesses would exist if the system were built naively; the architecture
-explicitly designs against them:
+**Implemented and verified:** Argon2id, JWT access + rotating refresh cookie,
+CSRF header, lockout/rate-limit decorators, RBAC permissions + data scopes,
+forced RLS + composite FKs, encrypted sensitive fields/masked bank display,
+audit logging/hash chain, upload MIME/size/magic-byte validation, private
+storage with access logs, RFC 7807 errors, CORS allowlist, Helmet headers (CSP
+absent), no committed secrets (Gitleaks clean), production dependency audit
+clean.
 
-- Trusting a tenant ID supplied by the client without validating membership.
-- Relying on frontend route hiding instead of backend permission guards.
-- Missing object-level authorization (IDOR) on employees, documents, payslips,
-  leave requests, and payroll runs.
-- Refresh tokens stored in plaintext or reusable after rotation.
-- Unsafe file uploads served from public buckets or trusted by extension only.
-- Secrets or PII written to logs or audit diffs.
-- Missing rate limits on login, password reset, invitations, and uploads.
-- Sensitive salary, bank, and identity data exposed to managers or peers.
-- Missing audit trail or mutable audit rows.
+**Negative checks passed:** unauthenticated 401; employee/manager 403
+MISSING_PERMISSION; cross-tenant 404; separation-of-duties 403 payroll
+approval; duplicate active attendance 409; invalid payroll payload 400.
 
-Detailed controls are defined in `docs/ARCHITECTURE.md`.
-
----
-
-## 8. Broken Integrations
-
-**None existing.** All integrations are to be built:
-
-- PostgreSQL
-- Redis / BullMQ
-- S3-compatible object storage
-- SMTP/email provider (Mailpit in development)
-- Reverse proxy (Caddy or Nginx)
-- CI/CD (GitHub Actions)
-
-No integration is currently configured, and no external service credentials are
-present in the repository.
+**Open gaps:** KI-003 malware scan, KI-005 CSP/MFA/account lockout/email
+verification, KI-006 metrics/alerting, KI-007 moderate dev advisories, missing
+committed automated security suite. No Critical/High defects found in executed
+checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 
 ---
 
-## 9. Recommended Implementation Order
+## 8. Integrations State
 
-The full prioritized plan is in `docs/IMPLEMENTATION_PLAN.md`. In summary:
+| Integration | State |
+|---|---|
+| PostgreSQL 17 + RLS | Implemented, migrated, seeded, live-tested, backup/restore drilled |
+| Redis 7 / BullMQ | Implemented; container running; worker/queue end-to-end not exercised |
+| S3-compatible storage (MinIO) | Adapter + Compose init present; local driver live-tested, MinIO runtime not |
+| SMTP (Mailpit) | Transport code + Compose service present; email delivery not end-to-end asserted |
+| Reverse proxy (Caddy) | Caddyfile + Compose service present; TLS/domain not tested |
+| GitHub Actions | Workflows authored; not yet executed on GitHub |
+| Payment provider | Not specified/integrated; billing records/plans only |
 
-1. **Phase 0 — Foundations:** monorepo, tooling, CI, Docker, shared contracts,
-   configuration, logging, error format, health checks.
-2. **Phase 1 — Identity and tenancy:** tenants, users, memberships, auth,
-   sessions, invitations, email verification, password reset, RBAC, audit,
-   outbox, notifications foundation, settings, subscription skeleton.
-3. **Phase 2 — Core HR records:** organization structure, employees, employment
-   history, documents, bank/emergency data.
-4. **Phase 3 — Attendance and schedules:** schedules, check-in/out, overtime,
-   absence detection, adjustments, reports, duplicate-active prevention.
-5. **Phase 4 — Leave:** policies, balances, requests, approvals, ledger,
-   cancellation, concurrency-safe balance updates.
-6. **Phase 5 — Payroll:** salary structures, components, tax/pension rules,
-   periods, calculation engine, approval, finalization, payslips.
-7. **Phase 6 — Talent lifecycle:** recruitment, onboarding, offboarding.
-8. **Phase 7 — People growth:** performance and training.
-9. **Phase 8 — Insight and administration:** reports, dashboards, settings,
-   subscriptions, notifications polish, employee self-service.
-10. **Phase 9 — Release hardening:** independent QA audit per
-    `docs/QA_AUDIT_PROMPT.md`, full security review, E2E coverage, edge-case and
-    failure testing, performance, deployment, backup/restore, documentation,
-    final QA report, and final completion report.
+---
 
-Each phase must leave the repository buildable, tested, and documented before
-the next begins.
+## 9. Recommended Order
+
+1. Supply/import SRS; map acceptance criteria.
+2. Run CI workflows; build both Docker images and bring up full Compose stack
+   (test healthchecks, migrate job, worker, MinIO, Mailpit, Caddy).
+3. Add automated integration/tenant-isolation/authorization/concurrency suites
+   and coverage gates; expand Playwright per-workflow specs.
+4. Implement Medium items: scheduled accrual/absence/retention/backup
+   verification, malware scan, CSP/MFA/verification, metrics/alerting, plan
+   limit enforcement.
+5. Deploy to staging with managed services + TLS; run backup/restore drill;
+   production sign-off.
 
 ---
 
 ## 10. Documentation Set
 
-| Document | Purpose | Status |
-|---|---|---|
-| `docs/PROJECT_AUDIT.md` | This audit | Complete (updated) |
-| `docs/MASTER_PROMPT.md` | Preserved master prompt reference | Complete |
-| `docs/QA_AUDIT_PROMPT.md` | Preserved final QA and release audit brief | Complete |
-| `docs/SRS.md` | Authoritative SRS | **Not received — placeholder** |
-| `docs/ARCHITECTURE.md` | System architecture and decisions | Complete for review |
-| `docs/DATABASE_DESIGN.md` | Data model, constraints, RLS, migrations | Complete for review |
-| `docs/REQUIREMENTS_TRACEABILITY.md` | Requirement-to-implementation matrix | Baseline created |
-| `docs/IMPLEMENTATION_PLAN.md` | Prioritized phased plan | Complete for review |
-| `docs/API_DOCUMENTATION.md` | API reference | Not started (implementation phase) |
-| `docs/SECURITY.md` | Security model and review results | Not started |
-| `docs/TESTING.md` | Test strategy and execution evidence | Not started |
-| `docs/DEPLOYMENT.md` | Deployment, backup, restore runbooks | Not started |
-| `docs/DEVELOPMENT_LOG.md` | Chronological decisions and progress | Not started |
-| `docs/KNOWN_ISSUES.md` | Defect and limitation register | Not started |
-| `docs/FINAL_QA_REPORT.md` | Independent QA audit findings and evidence | Not started |
-| `docs/FINAL_COMPLETION_REPORT.md` | Final verified status report | Not started |
+| Document | Status |
+|---|---|
+| `docs/PROJECT_AUDIT.md` | Refreshed 2026-12-26 |
+| `docs/MASTER_PROMPT.md`, `docs/QA_AUDIT_PROMPT.md` | Preserved |
+| `docs/SRS.md` | Placeholder — SRS not received (`BLOCKED`) |
+| `docs/ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `IMPLEMENTATION_PLAN.md` | Present; implementation aligns with design |
+| `docs/REQUIREMENTS_TRACEABILITY.md` | Updated with statuses/evidence (`VERIFIED`/`TESTED`/`IMPLEMENTED`/`IN_PROGRESS`/`NOT_STARTED`/`BLOCKED`) |
+| `docs/API_DOCUMENTATION.md`, `SECURITY.md`, `TESTING.md`, `DEPLOYMENT.md`, `KNOWN_ISSUES.md` | Created/maintained |
+| `docs/DEVELOPMENT_LOG.md` | Updated 2026-12-26 |
+| `docs/FINAL_QA_REPORT.md`, `FINAL_COMPLETION_REPORT.md` | Created with actual counts and severities |
+| `README.md` | Refreshed with status, quick start, operations, docs |
 
 ---
 
 ## 11. Gate
 
-**Status: AWAITING ARCHITECTURE APPROVAL AND SRS.**
+**Status: CORE DELIVERED / CONDITIONALLY READY FOR STAGING; NOT YET
+PRODUCTION-VERIFIED.**
 
-- No implementation work has started.
-- No application files have been created.
-- The architecture, database design, traceability baseline, and implementation
-  plan are ready for review.
-- Implementation must not begin until the user approves the architecture and
-  supplies the SRS (or explicitly authorizes the master prompt as the sole
-  requirements baseline).
+- Core modules implemented and live-verified; no Critical/High defects found.
+- Build/lint/typecheck/unit/E2E/audit/Gitleaks/Compose config/backup-restore
+  passed.
+- SRS remains `BLOCKED`; architecture approval was never explicitly recorded.
+- Medium/Low gaps and production/staging verification items remain in
+  `docs/KNOWN_ISSUES.md`, `docs/FINAL_QA_REPORT.md`, and
+  `docs/FINAL_COMPLETION_REPORT.md`.

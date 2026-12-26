@@ -27,6 +27,11 @@
       "argon2",
       "@parcel/watcher",
       "msgpackr-extract"
-    ]
+    ],
+    "overrides": {
+      "deepmerge-ts": "^8.0.0",
+      "effect": "^3.22.1",
+      "parse5": "^8.1.1"
+    }
   }
 }

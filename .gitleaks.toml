@@ -1,0 +1,19 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented local-only placeholders, CI fixtures, generated build output, and generated documentation examples"
+paths = [
+  '''^\.env\.example$''',
+  '''^docs/''',
+  '''^README\.md$''',
+  '''^infra/postgres/init/01-roles\.sql$''',
+  '''^infra/scripts/''',
+  '''(^|/)apps/web/\.next/''',
+]
+regexes = [
+  '''ci-access-secret-at-least-32-characters-long''',
+  '''ci-refresh-secret-at-least-32-characters-long''',
+  '''ci-encryption-key-at-least-32-characters-long''',
+  '''change-me-in-production-[a-z0-9-]+''',
+]

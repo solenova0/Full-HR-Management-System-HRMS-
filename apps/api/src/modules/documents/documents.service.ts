@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { ALLOWED_DOCUMENT_MIME_TYPES, MAX_UPLOAD_BYTES } from "@hrms/config";
+import { hasValidFileSignature } from "./file-validation";
 import { AccessService } from "../../common/access.service";
 import { AuditService } from "../../common/audit.service";
 import { CryptoService } from "../../common/crypto.service";
@@ -156,6 +157,9 @@ export class DocumentsService {
     }
     const maxBytes = Number(this.config.get<string>("MAX_UPLOAD_BYTES") ?? MAX_UPLOAD_BYTES);
     if (file.size > maxBytes) throw badRequest("FILE_TOO_LARGE", "The uploaded file exceeds the maximum size");
+    if (!hasValidFileSignature(file.mimetype, file.buffer)) {
+      throw badRequest("FILE_SIGNATURE_INVALID", "File content does not match the declared file type");
+    }
     const cleaned: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(rawFields)) {
       if (!isEmptyField(value)) cleaned[key] = value;

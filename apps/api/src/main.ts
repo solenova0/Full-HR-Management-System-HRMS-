@@ -23,7 +23,11 @@ async function bootstrap(): Promise<void> {
   app.setGlobalPrefix(API_PREFIX, {
     exclude: [
       { path: "health", method: RequestMethod.GET },
+      { path: "health/live", method: RequestMethod.GET },
+      { path: "health/ready", method: RequestMethod.GET },
       { path: "api/v1/health", method: RequestMethod.GET },
+      { path: "api/v1/health/live", method: RequestMethod.GET },
+      { path: "api/v1/health/ready", method: RequestMethod.GET },
     ],
   });
   app.enableCors({

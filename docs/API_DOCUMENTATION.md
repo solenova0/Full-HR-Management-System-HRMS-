@@ -1,0 +1,264 @@
+# API Documentation
+
+**Base URL:** `http://localhost:4000/api/v1` (local development)
+**OpenAPI UI:** `GET /api/docs` (enabled when `NODE_ENV !== "production"` or `SWAGGER_ENABLED=true`)
+**Health probes:** `GET /health`, `GET /health/live`, `GET /health/ready` and their `/api/v1/health*` equivalents
+
+All request and response bodies are JSON unless noted. Validation is performed with
+shared Zod schemas from `packages/contracts`; unknown fields are rejected.
+
+## Authentication
+
+- Access tokens are short-lived JWTs returned in the login/register/refresh
+  response body as `accessToken` and sent as `Authorization: Bearer <token>`.
+- Refresh and CSRF tokens are delivered as cookies:
+  - `hrms_refresh` — `HttpOnly`, `SameSite=Lax`, path `/api/v1/auth`
+  - `hrms_csrf` — readable by JavaScript, `SameSite=Lax`, path `/`
+- `POST /auth/refresh` and `POST /auth/logout` require both the refresh cookie
+  and the `X-CSRF-Token` header matching the `hrms_csrf` cookie.
+- Login with an email that belongs to multiple tenants returns
+  `{ requiresTenantSelection: true, tenantSelectionToken, tenants }`; complete
+  sign-in with `POST /auth/select-tenant`.
+- Access tokens are never persisted in browser storage; the web client keeps them
+  in memory and refreshes with `credentials: "include"`.
+
+### Auth endpoints
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/auth/register` | Public | Create tenant, owner user/membership/employee, default roles/settings/trial subscription |
+| POST | `/auth/login` | Public | Email/password login; sets refresh + CSRF cookies |
+| POST | `/auth/select-tenant` | Public | Complete multi-tenant login using `tenantSelectionToken` |
+| POST | `/auth/refresh` | Refresh cookie + CSRF | Rotate refresh token and issue new access token |
+| POST | `/auth/logout` | Refresh cookie + CSRF | Revoke current session and clear cookies |
+| GET | `/auth/me` | Bearer | Current user, tenant, roles, permissions, employee link |
+| PATCH | `/auth/me` | Bearer | Update own profile (`firstName`, `lastName`, `phone`, `locale`) |
+| POST | `/auth/change-password` | Bearer | Change password and revoke other sessions |
+| POST | `/auth/verify-email` | Public | Consume single-use email verification token |
+| POST | `/auth/forgot-password` | Public | Request password reset (generic response) |
+| POST | `/auth/reset-password` | Public | Reset password with single-use token; revokes sessions |
+
+Registration and login accept `email`, `password` (minimum 12 characters), and
+for registration `companyName`, `slug`, `firstName`, `lastName`.
+
+## Response conventions
+
+Single resource: `{ "data": { ... } }`
+Paginated list: `{ "data": [ ... ], "meta": { "page": 1, "pageSize": 20, "total": 42, "totalPages": 3 } }`
+List endpoints accept `page` (1-based), `pageSize` (1–100), and where applicable
+`search`, `status`, and resource filters.
+
+Errors use RFC 7807 `application/problem+json` with a stable `code`:
+
+```json
+{
+  "type": "https://hrms.local/problems/validation-error",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request validation failed",
+  "instance": "/api/v1/employees",
+  "code": "VALIDATION_ERROR",
+  "requestId": "...",
+  "errors": { "email": ["Invalid email address"] }
+}
+```
+
+Common status codes: `400` validation, `401` unauthenticated/expired token,
+`403` missing permission, data-scope denial, or separation-of-duties violation,
+`404` not found or cross-tenant object, `409` uniqueness/overlap/state conflict,
+`429` rate limited, `500` unexpected error without stack trace leakage.
+
+## Access, roles, and invitations
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| POST | `/invitations/accept` | Public | Accept invitation, create/link user and membership, issue session |
+| GET/POST | `/invitations` | `invitation:manage` | List or create invitations |
+| DELETE | `/invitations/:id` | `invitation:manage` | Revoke a pending invitation |
+| GET | `/members` | `user:manage` | List workspace members |
+| PATCH | `/members/:id` | `user:manage` | Update member roles or status |
+| GET | `/roles` | Bearer | List system and custom roles |
+| POST | `/roles` | `role:manage` | Create custom role with permissions and data scope |
+| PATCH | `/roles/:id` | `role:manage` | Update custom role |
+| DELETE | `/roles/:id` | `role:manage` | Delete unused custom role |
+| GET | `/permissions` | Bearer | List permission catalog |
+
+System roles: `owner`, `admin`, `hr_manager`, `payroll_officer`, `recruiter`,
+`manager`, `employee`. Role permissions and data scopes are defined in
+`packages/contracts/src/rbac.ts` and enforced by `JwtAuthGuard`,
+`PermissionGuard`, and service-level scope checks.
+
+## Organization
+
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/organization/locations` | `organization:read` / `organization:manage` |
+| PATCH/DELETE | `/organization/locations/:id` | `organization:manage` |
+| GET/POST | `/organization/departments` | `organization:read` / `organization:manage` |
+| PATCH/DELETE | `/organization/departments/:id` | `organization:manage` |
+| GET/POST | `/organization/positions` | `organization:read` / `organization:manage` |
+| PATCH/DELETE | `/organization/positions/:id` | `organization:manage` |
+| GET | `/organization/schedules` | `schedule:read` |
+| POST/PATCH/DELETE | `/organization/schedules(/:id)` | `schedule:manage` |
+| GET/POST | `/organization/holidays` | `organization:read` / `organization:manage` |
+| PATCH/DELETE | `/organization/holidays/:id` | `organization:manage` |
+
+Department creation/update supports hierarchy and cycle prevention. Work
+schedules include weekly `days` with start/end times and break minutes.
+
+## Employees
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/employees/me` | Bearer | Own employee profile |
+| GET | `/employees` | `employee:read` | List with search/filters and data scope |
+| POST | `/employees` | `employee:create` | Create employee with generated employee number |
+| GET | `/employees/:id` | `employee:read` | Employee profile |
+| PATCH | `/employees/:id` | `employee:update` | Update profile |
+| DELETE | `/employees/:id` | `employee:archive` | Soft-delete/archive |
+| POST | `/employees/:id/terminate` | `employee:archive` | Terminate employee with reason/date |
+| POST | `/employees/:id/change-employment` | `employee:update` | Transfer/promotion/status change with history |
+| POST | `/employees/:id/emergency-contacts` | `employee:update` | Add emergency contact |
+| DELETE | `/employees/:id/emergency-contacts/:contactId` | `employee:update` | Remove emergency contact |
+| GET | `/employees/:id/bank-accounts` | `employee:read` | List masked bank accounts |
+| POST | `/employees/:id/bank-accounts` | `employee:update` | Add encrypted bank account |
+| DELETE | `/employees/:id/bank-accounts/:accountId` | `employee:update` | Remove bank account |
+
+Sensitive fields (national ID, bank account number, salary) are encrypted at
+rest and projected/masked unless the caller has the required permission/scope.
+
+## Attendance
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| POST | `/attendance/check-in` | Bearer (self, or `attendance:manage`) | Start session; one active session per employee |
+| POST | `/attendance/check-out` | Bearer (self, or `attendance:manage`) | Close active session, compute worked/overtime minutes |
+| GET | `/attendance` | Scoped | List attendance sessions |
+| GET | `/attendance/today` | Scoped | Today's session state |
+| GET | `/attendance/summaries` | Scoped | Daily summaries |
+| POST | `/attendance/adjustments` | Scoped request | Request attendance adjustment |
+| GET | `/attendance/adjustments` | Scoped | List adjustments |
+| POST | `/attendance/adjustments/:id/decision` | `attendance:approve` | Approve/reject adjustment |
+
+## Leave
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/leave/types` | Bearer | List leave types |
+| POST/PATCH/DELETE | `/leave/types(/:id)` | `leave:manage` | Manage leave types |
+| GET/POST/PATCH/DELETE | `/leave/policies(/:id)` | `leave:manage` | Versioned leave policies |
+| GET | `/leave/balances` | `leave:manage` (or self-scoped) | Balances |
+| POST | `/leave/requests` | `leave:request` | Submit leave request (materialized working days, overlap check) |
+| GET | `/leave/requests`, `/leave/requests/:id` | Scoped | Request history/detail |
+| POST | `/leave/requests/:id/decision` | `leave:approve` | Approve/reject with transactional balance update and ledger |
+| POST | `/leave/requests/:id/cancel` | Scoped | Cancel pending/approved request and reverse balance |
+
+## Payroll
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/payroll/rules` | `payroll:read_all` | Active versioned rules (currency, rounding, proration, overtime, tax policy) |
+| PUT | `/payroll/rules` | `payroll:manage` | Create new rule version |
+| GET/POST/PATCH/DELETE | `/payroll/components(/:id)` | `payroll:read_all` / `payroll:manage` | Salary components |
+| GET/POST/PATCH/DELETE | `/payroll/structures(/:id)` | `payroll:read_all` / `payroll:manage` | Salary structures |
+| GET | `/payroll/assignments` | `payroll:read_self` / scoped | Salary assignments |
+| POST/PATCH/DELETE | `/payroll/assignments(/:id)` | `payroll:manage` | Manage assignments |
+| GET/POST | `/payroll/periods` | `payroll:read_all` / `payroll:manage` | Periods |
+| POST | `/payroll/periods/:id/close` | `payroll:manage` | Close period |
+| GET/POST | `/payroll/runs` | `payroll:read_all` / `payroll:manage` | Payroll runs |
+| GET | `/payroll/runs/:id` | `payroll:read_all` | Run detail |
+| POST | `/payroll/runs/:id/calculate` | `payroll:manage` | Calculate using Decimal arithmetic and snapshot inputs |
+| POST | `/payroll/runs/:id/submit` | `payroll:manage` | Submit for approval |
+| POST | `/payroll/runs/:id/approve` | `payroll:approve` | Approve; preparer cannot approve own run (`SEPARATION_OF_DUTIES`) |
+| POST | `/payroll/runs/:id/finalize` | `payroll:finalize` | Finalize and issue payslips |
+| POST | `/payroll/runs/:id/cancel` | `payroll:manage` | Cancel non-finalized run |
+| GET/POST | `/payroll/runs/:id/adjustments` | `payroll:read_all` / `payroll:manage` | Adjustments |
+| DELETE | `/payroll/runs/:id/adjustments/:adjustmentId` | `payroll:manage` | Remove adjustment |
+| GET | `/payroll/payslips`, `/payroll/payslips/:id` | `payroll:read_self` | Payslips with self/team/tenant scope |
+
+Run state transitions: `DRAFT → CALCULATED → PENDING_APPROVAL → APPROVED → FINALIZED`,
+with `CANCELLED` for non-finalized runs.
+
+## Recruitment
+
+Requisitions, candidates, applications, interviews, offers:
+`GET/POST/PATCH/DELETE /recruitment/requisitions(/:id)`,
+`.../candidates(/:id)`, `GET/POST /recruitment/applications`,
+`PATCH /recruitment/applications/:id/stage`, `GET/POST /recruitment/interviews`,
+`POST /recruitment/interviews/:id/feedback`, `GET/POST /recruitment/offers`,
+`POST /recruitment/offers/:id/send`, `POST /recruitment/offers/:id/decision`,
+`POST /recruitment/offers/:id/hire` (permission `recruitment:hire`).
+Hiring an accepted offer creates an employee record and employment history.
+
+## Onboarding and offboarding
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/onboarding/templates` | `onboarding:read` |
+| POST/PATCH/DELETE | `/onboarding/templates(/:id)` | `onboarding:manage` |
+| GET | `/onboarding/templates/:id` | `onboarding:read` |
+| GET | `/onboarding/instances`, `/onboarding/instances/:id` | `onboarding:read` |
+| POST | `/onboarding/instances` | `onboarding:manage` |
+| PATCH | `/onboarding/instances/:id/tasks/:taskId` | `onboarding:read` (self task) / manage |
+| GET/POST | `/offboarding/instances` | `onboarding:read` / `onboarding:manage` |
+| GET | `/offboarding/instances/:id` | `onboarding:read` |
+| PATCH | `/offboarding/instances/:id/tasks/:taskId` | `onboarding:read` (self task) / manage |
+
+## Performance and training
+
+- `/performance/cycles(/:id)`, `/performance/goals(/:id)`,
+  `/performance/reviews(/:id)` — read/create/update/delete per
+  `performance:read_self` / `performance:manage`; employees may update progress
+  on their own goals and submit their own reviews.
+- `/training/courses(/:id)`, `/training/sessions(/:id)`,
+  `/training/enrollments(/:id)`, `POST /training/enrollments`,
+  `POST /training/enrollments/:id/complete`, `/training/certificates(/:id)` — read
+  requires `training:read`, management requires `training:manage`. Completion
+  issues a certificate.
+
+## Documents
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/documents` | `document:read` | List/search documents visible in caller scope |
+| POST | `/documents` | `document:manage` | Multipart upload (`file` plus metadata) |
+| GET/PATCH/DELETE | `/documents/:id` | `document:read` / `document:manage` | Metadata, update, soft delete |
+| GET | `/documents/:id/download` | `document:read` | Stream file (S3 or local driver); logs access |
+| GET | `/documents/:id/access-logs` | `document:manage` | Access audit trail |
+
+Upload limits: `MAX_UPLOAD_BYTES` (default 10 MiB), allowed MIME types and
+extension checks, magic-byte inspection, randomized storage keys. Optional
+malware scanning is not implemented (see `KNOWN_ISSUES.md`).
+
+## Notifications
+
+`GET /notifications`, `/notifications/unread-count`,
+`/notifications/preferences`, `PUT /notifications/preferences`,
+`POST /notifications`, `/notifications/read-all`,
+`GET/PATCH/DELETE /notifications/:id(/read)`.
+Read endpoints require `notification:read`; sending requires
+`notification:manage`. Email delivery is queued through BullMQ and processed by
+the worker (`MAIL_TRANSPORT=log` or `smtp`).
+
+## Reports, audit, settings, billing
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/reports/dashboard` | `report:read` | Role-aware aggregates |
+| GET | `/reports/run?type=...` | `report:read` | Run one of `HEADCOUNT`, `TURNOVER`, `ATTENDANCE`, `LEAVE`, `PAYROLL`, `RECRUITMENT`, `TRAINING`, `PERFORMANCE`; optional `format=csv` |
+| POST/GET | `/reports/exports` | `report:export` / `report:read` | Generate/list stored exports |
+| GET | `/reports/exports/:id` | `report:read` | Export metadata |
+| GET | `/reports/exports/:id/download` | `report:export` | Download completed CSV export |
+| GET | `/audit-logs`, `/audit-logs/:id` | `audit:read` | Audit query |
+| GET | `/audit-logs/verify` | `audit:read` | Verify per-tenant audit hash chain |
+| GET/PATCH | `/settings` | `settings:read` / `settings:manage` | Tenant profile, localization, features, branding |
+| GET | `/billing/plans`, `/billing/subscription`, `/billing/invoices`, `/billing/invoices/:id` | `billing:read` | Plans, subscription, invoices |
+| POST/PUT | `/billing/plans`, `/billing/subscription`, `/billing/invoices`, `/billing/invoices/:id/pay`, `/billing/invoices/:id/void` | `billing:manage` | Manage plans, subscription, invoices |
+
+## Health
+
+- `GET /health` (or `/api/v1/health`) — `{ status, database, redis, timestamp }`;
+  `status` is `ok` only when database is reachable.
+- `GET /health/live` — process liveness, no dependencies.
+- `GET /health/ready` — returns `200` when healthy, `503` when database is down
+  (Redis is reported separately).
