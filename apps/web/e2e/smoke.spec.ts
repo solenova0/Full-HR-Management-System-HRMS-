@@ -27,7 +27,50 @@ test.describe("authenticated smoke", () => {
     await page.locator("#email").fill("nobody@demo.hrms.local");
     await page.locator("#password").fill("WrongPassword123!");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByText("Invalid email or password")).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
+  });
+});
+
+test.describe("module routes", () => {
+  test("owner opens every module page without API errors", async ({ page }) => {
+    await page.goto("/login");
+    await page.locator("#email").fill(DEMO_EMAIL);
+    await page.locator("#password").fill(DEMO_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL("**/dashboard");
+
+    const apiErrors: string[] = [];
+    page.on("response", (response) => {
+      if (response.url().includes("/api/v1/") && response.status() >= 400) {
+        apiErrors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
+      }
+    });
+
+    const routes: [string, RegExp][] = [
+      ["/dashboard", /Welcome back/],
+      ["/employees", /^Employees$/],
+      ["/organization", /^Organization$/],
+      ["/attendance", /^Attendance$/],
+      ["/leave", /^Leave$/],
+      ["/payroll", /^Payroll$/],
+      ["/recruitment", /^Recruitment$/],
+      ["/onboarding", /^Onboarding$/],
+      ["/offboarding", /^Offboarding$/],
+      ["/performance", /^Performance$/],
+      ["/training", /^Training$/],
+      ["/documents", /^Documents$/],
+      ["/notifications", /^Notifications$/],
+      ["/reports", /^Reports$/],
+      ["/settings", /^Settings$/],
+    ];
+
+    for (const [path, heading] of routes) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+      await page.waitForTimeout(400);
+    }
+
+    expect(apiErrors).toEqual([]);
   });
 });

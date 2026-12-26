@@ -31,7 +31,10 @@ const SYSTEM_ROLE_NAMES: Record<SystemRoleSlug, string> = {
 };
 
 function stableId(key: string): string {
-  const hex = createHash("sha256").update(`hrms-seed:${key}`).digest("hex").slice(0, 32);
+  const chars = createHash("sha256").update(`hrms-seed:${key}`).digest("hex").slice(0, 32).split("");
+  chars[12] = "4";
+  chars[16] = ((Number.parseInt(chars[16] ?? "0", 16) & 0x3) | 0x8).toString(16);
+  const hex = chars.join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -90,7 +93,23 @@ async function main(): Promise<void> {
   const permissions = await prisma.permission.findMany({ select: { id: true, key: true } });
   const permissionIdsByKey = new Map(permissions.map((permission) => [permission.key, permission.id]));
 
+  const demoEmailList = [
+    "owner@demo.hrms.local",
+    "admin@demo.hrms.local",
+    "hr@demo.hrms.local",
+    "payroll@demo.hrms.local",
+    "recruiter@demo.hrms.local",
+    "manager@demo.hrms.local",
+    "employee@demo.hrms.local",
+    "aisha@demo.hrms.local",
+    "marco@demo.hrms.local",
+  ];
   const tenantId = stableId(`tenant:${DEMO_TENANT_SLUG}`);
+  const existingDemo = await prisma.tenant.findUnique({ where: { slug: DEMO_TENANT_SLUG } });
+  if (existingDemo && existingDemo.id !== tenantId) {
+    await prisma.tenant.delete({ where: { id: existingDemo.id } });
+    await prisma.user.deleteMany({ where: { email: { in: demoEmailList } } });
+  }
   await prisma.tenant.upsert({
     where: { slug: DEMO_TENANT_SLUG },
     update: { name: "Demo Company", status: "ACTIVE", timezone: "UTC", currency: "USD" },

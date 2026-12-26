@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const port = process.env.E2E_PORT ?? "3217";
+const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -27,9 +28,9 @@ export default defineConfig({
           timeout: 120_000,
         },
         {
-          command: "pnpm --filter @hrms/web start",
+          command: `pnpm --filter @hrms/web exec next start -p ${port}`,
           cwd: "../..",
-          url: "http://localhost:3000/login",
+          url: `${baseURL}/login`,
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
         },
