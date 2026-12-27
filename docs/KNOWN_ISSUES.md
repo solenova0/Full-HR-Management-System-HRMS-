@@ -1,6 +1,6 @@
 # Known Issues and Limitations
 
-**Updated:** 2026-12-26
+**Updated:** 2026-12-27
 **Severity scale:** Critical, High, Medium, Low, Informational
 
 No open Critical or High severity application defects were found in the
@@ -11,16 +11,16 @@ production owner should address. See `FINAL_QA_REPORT.md` for evidence and
 | ID | Severity | Area | Issue | Impact / workaround | Status |
 |---|---|---|---|---|---|
 | KI-001 | Medium | Requirements | The authoritative SRS was never supplied; implementation follows `docs/MASTER_PROMPT.md`, `QA_AUDIT_PROMPT.md`, and the architecture/database design documents. | SRS-specific business rules (exact tax/leave/accrual policies, acceptance criteria) cannot be verified. Obtain and map the SRS before final acceptance. | Open (external dependency) |
-| KI-002 | Medium | Background jobs | No scheduled jobs exist for leave accrual/carryover expiry, absence detection, document retention cleanup, or periodic backup verification. Leave balances are initialized on demand; absence rows are not automatically generated. | Manual/admin processes needed; operational risk for long-running tenants. Schedule workers or implement `@nestjs/schedule` jobs. | Open |
+| KI-002 | Medium | Background jobs | Worker scheduled jobs now cover leave accrual, carryover expiry, absence detection, and opt-in document retention cleanup via `@nestjs/schedule` with per-tenant advisory locks. Periodic automated backup restore verification is still manual. | Remaining gap is automated backup verification (use the documented backup/restore checklist and schedule drills). | Open (narrowed) |
 | KI-003 | Medium | File uploads | Malware/antivirus scanning and quarantine are not implemented (magic-byte/MIME/size checks are implemented). | Malicious permitted file types could be stored though served only through authenticated download with `Content-Disposition` handling. Add ClamAV/object-scan pipeline for untrusted deployments. | Open |
-| KI-004 | Medium | Testing | Automated integration, authorization-matrix, tenant-isolation, concurrency, failure-injection, and load tests are not committed as CI suites; coverage thresholds are not enforced. Manual QA flows and 26 unit tests + 3 Playwright smoke tests passed. | Regressions in untested paths may escape. Expand Jest/Supertest integration suites and Playwright workflows (22 required E2E workflows not fully automated). | Open |
-| KI-005 | Medium | Production hardening | No CSP header is applied to Next.js web responses; Caddy sets basic security headers, Helmet protects API responses. No MFA or per-account login lockout beyond IP rate limiting; `emailVerifiedAt` is recorded but not enforced at login. | Add CSP at proxy/CDN, enforce email verification if required, consider MFA and account lockout. | Open |
-| KI-006 | Medium | Monitoring | No `/metrics` endpoint or bundled Prometheus/Grafana/alerting despite architecture docs mentioning it; logging is Nest logger output without shipped structured log pipeline. | Use container/host/DB monitoring; add metrics/log shipping for production SLAs. | Open |
+| KI-004 | Medium | Testing | Automated integration, authorization-matrix, tenant-isolation, concurrency, failure-injection, and load tests are not committed as CI suites; coverage thresholds are not enforced. Manual QA flows plus 53 unit tests (API 38, web 15) and 4 Playwright smoke tests passed. | Regressions in untested paths may escape. Expand Jest/Supertest integration suites and Playwright workflows (22 required E2E workflows not fully automated). | Open |
+| KI-005 | Medium | Production hardening | Nonce-based CSP and security headers are now applied by the Next.js proxy (`apps/web/src/proxy.ts`), with Caddy adding Permissions-Policy and HTTPS-only HSTS; Helmet protects API responses. No MFA, per-account login lockout beyond IP rate limiting, or enforced `emailVerifiedAt` at login. | Remaining gaps are MFA/email-verification enforcement/account lockout. CSP uses `style-src 'unsafe-inline'` for inline component styles; custom proxy/CDN configurations must preserve the nonce header. | Open (narrowed) |
+| KI-006 | Medium | Monitoring | Token-protected Prometheus `GET /metrics` is implemented (HTTP counters/histograms, DB/Redis gauges, Node defaults) and disabled by default; no bundled Prometheus/Grafana/alerting stack or shipped structured log pipeline. | Configure an external scrapers/alerts and log shipping in production; see `DEPLOYMENT.md`. | Open (narrowed) |
 | KI-007 | Medium | Dependencies (dev/build) | `pnpm audit` reports 8 moderate advisories in dev/build transitive dependencies (glob/minimatch chains via Nest CLI/Jest); production audit (`--prod --audit-level high`) is clean after `pnpm.overrides` for `deepmerge-ts`, `effect`, and `parse5`. | Mostly development tooling exposure. Track upstream updates; upgrade when compatible. | Open (medium) |
 | KI-008 | Low | Payroll | Payslips are available as JSON API records; there is no PDF generation/download endpoint. Payslip scope is self/team/tenant-controlled. | Integrate PDF renderer if printable payslips required. | Open |
 | KI-009 | Low | Reports | Report exports support JSON/CSV only; XLSX/PDF export formats are not implemented. Run/export is synchronous through the request path for the included report types. | Use CSV/JSON or extend exporter. | Open |
 | KI-010 | Low | Onboarding/offboarding | Automatic onboarding instance creation is integrated with recruitment offer hiring, but direct `POST /employees` creation does not auto-create an onboarding instance. Offboarding has checklist tasks only; exit-interview records and final-settlement payroll adjustment integration are not modeled. | Create onboarding instance manually; handle final settlement via payroll adjustments. | Open |
-| KI-011 | Low | Subscriptions | Plan seat/employee limits are validated when changing plans and seat counts but are not enforced at employee/member creation boundaries. | Admin can temporarily exceed plan limits until subscription change; add enforcement hooks. | Open |
+| KI-011 | Low | Subscriptions | Plan seat/employee limits are now enforced at employee creation, recruitment offer hire, invitation, and invitation acceptance boundaries. Latest subscription row is locked `FOR UPDATE`; limits are skipped when no subscription exists. | Resolved in the 2026-12-27 hardening pass; unit and live 409 enforcement checks passed. | Resolved |
 | KI-012 | Low | Frontend | Module pages cover CRUD/list flows, but role-aware UI polish, accessibility audit (axe), and UI tests for every workflow are incomplete; no committed component tests for all feature pages. | Manual accessibility/role review recommended; extend Vitest/RTL and axe tests. | Open |
 | KI-013 | Low | Seed/local data | Demo seed uses a shared demo password (`DemoPass123!`) and local credentials; `prisma/seed.ts` refuses production unless `ALLOW_PRODUCTION_SEED=true`. | Never enable production seed or reuse demo credentials in real deployments. | Mitigated by guard |
 | KI-014 | Low | Infrastructure | Compose uses floating major/latest tags for MinIO/Mailpit/Caddy base images and local default passwords. API and web image builds succeeded locally; full Compose stack was not launched. Pin digests in production and supply secrets. | Pull reproducibility/supply-chain risk; pin image digests and scan images. | Open |
@@ -34,6 +34,14 @@ production owner should address. See `FINAL_QA_REPORT.md` for evidence and
 - The QA pass created additional freshly registered tenants in the local
   development database; they are test artifacts and not part of the seed.
 - Worker process must be run (`pnpm --filter @hrms/api start:worker` or Compose
-  `worker` service) to process queued outbox/email jobs; payroll calculation is
-  performed synchronously inside the API transaction. An 8s worker smoke in this
-  pass booted and processed backlog outbox/email jobs via log transport.
+  `worker` service) to process queued outbox/email jobs and scheduled jobs;
+  payroll calculation is performed synchronously inside the API transaction. An
+  8s worker smoke in the 2026-12-26 pass booted and processed backlog
+  outbox/email jobs via log transport; the 2026-12-27 pass ran scheduled jobs
+  once-on-boot across 38 local tenants with 0 failures.
+- The 2026-12-27 hardening pass created a throwaway QA tenant
+  (`qa-limit-my66mnx6`) for live plan-limit checks; its temporary plan was
+  removed and its subscription restored.
+- Scheduled jobs are idempotent and guarded by per-tenant advisory locks
+  (`pg_try_advisory_xact_lock`). The local 2026-12-27 run initialized 254 leave
+  balances on first execution and reported 0 changes on immediate repeat.

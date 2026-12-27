@@ -28,6 +28,7 @@ async function bootstrap(): Promise<void> {
       { path: "api/v1/health", method: RequestMethod.GET },
       { path: "api/v1/health/live", method: RequestMethod.GET },
       { path: "api/v1/health/ready", method: RequestMethod.GET },
+      { path: "metrics", method: RequestMethod.GET },
     ],
   });
   app.enableCors({

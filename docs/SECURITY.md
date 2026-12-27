@@ -1,7 +1,7 @@
 # Security
 
 This document records the implemented security controls, verification results,
-and residual risks for the HRMS. It reflects the code as of 2026-12-26.
+and residual risks for the HRMS. It reflects the code as of 2026-12-27.
 
 ## Architecture and trust boundaries
 
@@ -76,6 +76,11 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-26.
 - Pagination/filter parameters are typed and bounded.
 - HTML rendering uses React escaping; no `dangerouslySetInnerHTML` usage in the
   web app. API responses are JSON.
+- The Next.js web app sends a per-request nonce-based CSP
+  (`script-src 'self' 'nonce-…' 'strict-dynamic'`, no `'unsafe-eval'` in
+  production), form `frame-ancestors 'none'`, and `object-src 'none'` from
+  `apps/web/src/proxy.ts`; all framework/page script tags carry the matching
+  nonce. `style-src` permits `'unsafe-inline'` for inline component/Next styles.
 
 ## File uploads and document access
 
@@ -95,8 +100,13 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-26.
 
 - Helmet is enabled on the API (with cross-origin resource policy for file
   downloads); CORS allowlist is configured via `CORS_ORIGINS` with credentials.
-- Caddy adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and
-  strips `Server` in the container deployment.
+- The Next.js proxy sets `Content-Security-Policy`,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and
+  `Permissions-Policy`; HSTS is emitted only in production over HTTPS (using
+  `x-forwarded-proto`). Caddy adds `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy`, HTTPS-only HSTS, and strips `Server`
+  in the container deployment. Do not add a conflicting static CSP at an edge
+  proxy/CDN.
 - Cookies become `Secure` when `COOKIE_SECURE=true` (set in production).
 - Secrets are provided through environment variables; `.env` is gitignored.
   `.env.example` contains placeholders only.
@@ -107,11 +117,16 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-26.
 
 ### Residual risks
 
-- No Content-Security-Policy on the Next.js web responses (Helmet CSP applies to
-  API responses only). Recommended at reverse proxy/CDN in production.
-- No external WAF, intrusion detection, or SIEM shipping is bundled.
-- Metrics/alerts are not implemented in-app (`/metrics` is absent); use container
-  and database monitoring in production.
+- CSP uses `style-src 'unsafe-inline'` (required for inline React/Next style
+  attributes); script execution is nonce/strict-dynamic constrained. No external
+  WAF, intrusion detection, or SIEM shipping is bundled.
+- `GET /metrics` is implemented but disabled unless `METRICS_ENABLED=true` and
+  `METRICS_TOKEN` is set; it requires a constant-time-checked bearer token and
+  is not routed by the default Caddy config. No bundled Prometheus/Grafana,
+  alerting, or structured log shipping; configure external monitoring and log
+  aggregation for production.
+- Login still does not enforce `emailVerifiedAt`, has no per-account lockout
+  beyond IP rate limiting, and has no MFA (see Authentication limitations).
 
 ## Audit and logging
 
@@ -122,6 +137,26 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-26.
 - Request correlation uses `X-Request-ID`; errors include `requestId`.
 - Passwords/tokens/secrets are not logged. Structured logging is minimal Nest
   logger output; shipping to a centralized log stack is an operational task.
+
+## Verification performed (2026-12-27 hardening pass)
+
+- `GET /login` on the built web server returned a nonce-based CSP; all 18
+  script tags carried the header nonce, and `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` were present;
+  Playwright asserts this in `e2e/smoke.spec.ts`.
+- Playwright smoke suite passed with CSP active (4/4), including login and
+  navigation across all module routes with no API 4xx/5xx responses.
+- `GET /metrics`: no/wrong bearer returned `401`, valid bearer returned `200`
+  with `http_requests_total`, duration histogram, and `hrms_db_up{...} 1` /
+  `hrms_redis_up{...} 1`; a subsequent scrape confirmed `/metrics` itself was
+  excluded from HTTP metrics.
+- Plan limit enforcement live checks on a throwaway QA tenant with a temporary
+  plan (`employeeLimit=1`, `seats=1`): employee create returned `409
+  PLAN_EMPLOYEE_LIMIT_EXCEEDED`; invitation returned `409
+  PLAN_SEAT_LIMIT_EXCEEDED`; after restoring the original plan, employee create
+  returned `201`. Temporary plan removed.
+- Worker scheduled jobs ran once-on-boot across 38 local tenants with 0
+  failures; repeat leave accrual changed 0 balances (idempotent).
 
 ## Verification performed (2026-12-26)
 

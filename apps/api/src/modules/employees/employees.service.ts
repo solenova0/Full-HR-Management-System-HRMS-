@@ -19,6 +19,7 @@ import { pageArgs, paginated } from "../../common/pagination";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { formatDateOnly, parseDateOnly } from "../../common/utils";
+import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 @Injectable()
 export class EmployeesService {
@@ -29,6 +30,7 @@ export class EmployeesService {
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
     private readonly access: AccessService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   private async validateReferences(
@@ -192,6 +194,7 @@ export class EmployeesService {
   async create(user: AuthUser, input: CreateEmployeeDto) {
     return this.tenantPrisma.run(user.tenantId, async (tx) => {
       await this.validateReferences(tx, user.tenantId, input);
+      await this.planLimits.assertCanAddEmployee(tx, user.tenantId);
       let employeeNumber = input.employeeNumber?.trim();
       if (employeeNumber) {
         const duplicate = await tx.employee.findUnique({

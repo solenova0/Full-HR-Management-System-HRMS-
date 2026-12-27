@@ -8,28 +8,36 @@ S3-compatible document storage.
 ## Current Status
 
 **Core implementation complete and functionally verified; ready for staging
-validation.** No Critical/High defects were found in the final QA pass; Medium/
-Low limitations are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
-The authoritative SRS was never supplied, so SRS-specific mapping remains
-`BLOCKED` (the master prompt and design docs are the working baseline).
+validation.** No Critical/High defects were found in the baseline QA pass; the
+2026-12-27 hardening pass added scheduled jobs, plan-limit enforcement,
+Prometheus metrics, and nonce-based CSP/security headers. Remaining Medium/Low
+items are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The
+authoritative SRS was never supplied, so SRS-specific mapping remains `BLOCKED`
+(the master prompt and design docs are the working baseline).
 
-- Build, lint, typecheck, unit tests (API 15 / web 11), Playwright smoke E2E
-  (3/3), production dependency audit, Gitleaks scan, Compose config, and
-  backup/restore drill passed on 2026-12-26.
+- Build, lint, typecheck, unit tests (API 38 / web 15), Playwright smoke E2E
+  (4/4), production dependency audit, Compose config, worker scheduled-job
+  smoke, metrics/plan-limit/CSP live checks, and CSP-active E2E passed on
+  2026-12-27. Baseline Gitleaks scan and backup/restore drill passed on
+  2026-12-26.
 - Core workflows verified live: registration, invitations, auth/RBAC/tenant
   isolation, employees, attendance, leave, payroll (separation of duties,
   finalize, payslips), recruitment/hire, onboarding/offboarding, performance,
   training, documents, reports, notifications, settings, billing plans, audit.
-- See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md) and
-  [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md).
+- See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md),
+  [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md), and
+  [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md).
 
 ## Technology Stack
 
 - **Web:** Next.js App Router, React 19, TypeScript, Tailwind CSS, TanStack
   Query, React Hook Form, Zod, Recharts, date-fns.
 - **API/Worker:** NestJS, REST under `/api/v1`, Prisma ORM, PostgreSQL 17,
-  Redis 7/BullMQ, Swagger at `/api/docs`, Argon2id, JWT access + rotating refresh
+  Redis 7/BullMQ, `@nestjs/schedule` cron jobs in the worker, Prometheus metrics
+  (`prom-client`), Swagger at `/api/docs`, Argon2id, JWT access + rotating refresh
   cookie + CSRF header.
+- **Web hardening:** nonce-based CSP and security headers in Next 16
+  `src/proxy.ts`; Caddy adds Permissions-Policy and HTTPS-only HSTS.
 - **Storage/Email:** private local filesystem or MinIO/S3; SMTP, Mailpit,
   console, or memory transport.
 - **Infrastructure:** Docker multi-stage images, Compose stack (PostgreSQL,
@@ -131,6 +139,15 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
   checksum, restores into a new database, and prints tenant/migration counts.
 - **Health probes:** `/health/live`, `/health/ready` (plus `/api/v1` aliases);
   readiness returns `503` when PostgreSQL is unavailable.
+- **Metrics:** opt-in Prometheus `GET /metrics` on the API with
+  `METRICS_ENABLED=true` and bearer `METRICS_TOKEN` (HTTP counters/histograms,
+  DB/Redis gauges); external scrape/alerting is an operational task.
+- **Scheduled jobs:** the worker runs leave accrual, carryover expiry, absence
+  detection, and opt-in document retention with per-tenant advisory locks;
+  configure via `SCHEDULED_JOBS_*`, `*_CRON`, `ABSENCE_LOOKBACK_DAYS`, and
+  `DOCUMENT_RETENTION_DAYS` (see `docs/DEPLOYMENT.md`).
+- **Security headers:** nonce-based CSP from `apps/web/src/proxy.ts`; Caddy adds
+  Permissions-Policy and HTTPS-only HSTS.
 - **CI/CD:** `.github/workflows/ci.yml` (quality + E2E),
   `.github/workflows/docker.yml` (API/web image builds, GHCR push),
   `.github/workflows/security.yml` (production audit + Gitleaks).
@@ -160,10 +177,11 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 1. Supply the complete SRS and map it into `docs/REQUIREMENTS_TRACEABILITY.md`.
 2. Execute CI workflows in GitHub Actions and deploy to a staging environment
    with managed PostgreSQL/Redis/S3/SMTP and a TLS domain; run a restore drill.
-3. Address or formally accept Medium/Low items in `docs/KNOWN_ISSUES.md`
-   (scheduled accrual/absence jobs, malware scanning, CSP/MFA/CSP hardening,
-   monitoring/metrics, expanded automated integration/security/concurrency
-   suites).
+3. Address or formally accept remaining Medium/Low items in
+   `docs/KNOWN_ISSUES.md` (malware scanning, MFA/email-verification enforcement
+   and per-account lockout, external Prometheus/Grafana/alerting and log
+   shipping, periodic automated backup verification, expanded automated
+   integration/security/concurrency suites).
 
 No secrets or production credentials belong in this repository. Use
 `.env.example` placeholders and a secret manager in deployed environments.

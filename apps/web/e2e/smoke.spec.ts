@@ -32,6 +32,27 @@ test.describe("authenticated smoke", () => {
   });
 });
 
+test.describe("security headers", () => {
+  test("web responses include a nonce-based CSP and security headers", async ({ request }) => {
+    const response = await request.get("/login");
+    expect(response.status()).toBe(200);
+    const headers = response.headers();
+    const csp = headers["content-security-policy"] ?? "";
+    expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["permissions-policy"]).toContain("camera=()");
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    const html = await response.text();
+    const scriptTags = html.match(/<script\b[^>]*>/g) ?? [];
+    expect(scriptTags.length).toBeGreaterThan(0);
+    expect(scriptTags.every((tag) => tag.includes(`nonce="${nonce}"`))).toBe(true);
+  });
+});
+
 test.describe("module routes", () => {
   test("owner opens every module page without API errors", async ({ page }) => {
     await page.goto("/login");

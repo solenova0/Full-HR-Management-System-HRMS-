@@ -5,9 +5,11 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { BootstrapService } from "./bootstrap.service";
 import { SessionService } from "./session.service";
+import { SubscriptionsModule } from "../subscriptions/subscriptions.module";
 
 @Module({
   imports: [
+    SubscriptionsModule,
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],

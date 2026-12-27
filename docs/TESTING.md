@@ -1,26 +1,32 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-26 (local development environment; Node 26.10.0,
-pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432, Redis `hrms-redis` on 56379)
+**Last executed:** 2026-12-27 for the hardening pass (local development
+environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432,
+Redis `hrms-redis` on 56379). Baseline 2026-12-26 QA rows are marked below and
+retained as prior evidence.
 
 ## Automated suites
 
 | Command | Scope | Result |
 |---|---|---|
-| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks |
+| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks (web build includes proxy/dynamic rendering) |
 | `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks |
 | `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks |
-| `pnpm test` | Jest API + Vitest web | Passed: API 3 suites / 15 tests, web 3 files / 11 tests (26 total) |
-| `pnpm test:e2e` | Playwright Chromium smoke against built API + web (`E2E_PORT=3217`) | Passed: 3/3 tests in `apps/web/e2e/smoke.spec.ts` |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) |
-| `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities |
-| `docker compose config -q` | Compose configuration validation | Passed |
-| `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 |
-| Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) |
-| Live upload signature smoke | Spoofed `.pdf` vs valid `%PDF-1.4` upload | Spoofed → `400 FILE_SIGNATURE_INVALID`; valid → `201` |
-| Worker smoke | `timeout 8s pnpm --filter @hrms/api start:worker` | Booted; relayed queued outbox events and logged invitation email via log transport; stopped by timeout (SIGTERM) |
-| Docker API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built successfully; runtime user `node` |
-| Docker web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built successfully; runtime user `node`, workdir `/app/apps/web` |
+| `pnpm test` | Jest API + Vitest web | Passed: API 8 suites / 38 tests, web 4 files / 15 tests (53 total) |
+| `pnpm test:e2e` | Playwright Chromium smoke against built API + web (`E2E_PORT=3217`) | Passed: 4/4 tests in `apps/web/e2e/smoke.spec.ts` (including CSP header/nonce assertion) |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-26 baseline; no schema change in hardening pass |
+| `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
+| `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
+| `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
+| Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) (2026-12-26 baseline; `/health/ready` re-checked 200 on 2026-12-27) |
+| Live upload signature smoke | Spoofed `.pdf` vs valid `%PDF-1.4` upload | Spoofed → `400 FILE_SIGNATURE_INVALID`; valid → `201` (2026-12-26 baseline) |
+| Worker smoke | `timeout 8s pnpm --filter @hrms/api start:worker` | Booted; relayed queued outbox events and logged invitation email via log transport; stopped by timeout (SIGTERM) (2026-12-26 baseline) |
+| Scheduled jobs smoke | `timeout 20s env SCHEDULED_JOBS_ENABLED=false SCHEDULED_JOBS_RUN_ON_BOOT=true DOCUMENT_RETENTION_DAYS=0 node dist/worker.js`; 6s cron-registration smoke with `SCHEDULED_JOBS_ENABLED=true` | All four jobs ran across 38 tenants, 0 lock skips/failures: leave accrual examined 288/changed 254; carryover expiry 0/0; absence detection 0/0; retention 0/0. Immediate repeat: leave accrual examined 288/changed 0 (idempotent). Enabling crons registered all 4 jobs with defaults and graceful SIGTERM shutdown. |
+| Metrics endpoint smoke | `/metrics` without/mistyped/valid bearer; scrape twice | `401` without/wrong token; `200` with valid token showing `http_requests_total`, histogram, `hrms_db_up=1`, `hrms_redis_up=1`; `/metrics` excluded from HTTP request metrics |
+| CSP/header smoke | `GET /login` headers + HTML nonce inspection | CSP includes nonce + `'strict-dynamic'`, no `'unsafe-eval'`; all 18 script tags carry matching nonce; static security headers present; Playwright asserts this |
+| Plan-limit live check | Throwaway QA tenant + temporary plan (`employeeLimit=1`, `seats=1`) | `POST /employees` → `409 PLAN_EMPLOYEE_LIMIT_EXCEEDED`; `POST /invitations` → `409 PLAN_SEAT_LIMIT_EXCEEDED`; after restoring plan → employee `201`; temp plan removed |
+| Docker API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built successfully; runtime user `node` (2026-12-26 baseline; rebuild at release) |
+| Docker web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built successfully; runtime user `node`, workdir `/app/apps/web` (2026-12-26 baseline; rebuild at release) |
 
 ### Unit tests
 
@@ -30,6 +36,22 @@ pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432, Redis `hrms-redis` on 56379)
   magic-byte signatures for PDF, PNG, JPEG, WebP, OOXML, text/CSV, and unknown
   MIME types.
 - `apps/api/src/common/utils.spec.ts` — shared utility behavior.
+- `apps/api/src/common/leave-balance.calculator.spec.ts` — accrual/entitlement,
+  policy selection, carryover cap, initial balance, top-up, expiry boundary,
+  available balance.
+- `apps/api/src/common/timezone.spec.ts` — tenant-local calendar date, lookback
+  day, and invalid-timezone fallback boundaries.
+- `apps/api/src/modules/scheduled-jobs/scheduled-jobs.service.spec.ts` — accrual
+  idempotency + monthly top-up, advisory lock skip, tenant failure isolation,
+  absence detection filtering/notifications, retention opt-in/storage-failure
+  behavior, tenant opt-out.
+- `apps/api/src/modules/subscriptions/plan-limits.service.spec.ts` — employee
+  and seat limit enforcement, no-subscription bypass, `FOR UPDATE` query usage.
+- `apps/api/src/modules/metrics/metrics.controller.spec.ts` — disabled/missing
+  token 404, bad bearer 401, Prometheus exposition with HTTP metrics and
+  dependency gauges.
+- `apps/web/src/lib/security-headers.test.ts` — CSP dev/prod directives, API
+  origin normalization, static headers/HSTS conditions.
 - `apps/web/src/lib/api/client.test.ts`, `src/lib/utils.test.ts`,
   `src/components/ui/form-dialog.test.ts` — API client refresh/error handling,
   formatting helpers, form dialog behavior.
@@ -87,9 +109,24 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
 - The automated integration, authorization-matrix, tenant-isolation, and
   concurrency test suites described in the architecture are **not** present as
   committed Jest/Supertest specs; the flows above were executed manually with
-  scripts (not checked into the repository). See `KNOWN_ISSUES.md`.
-- Only 3 Playwright smoke tests cover a subset of the 22 required E2E workflows;
-  the remaining workflows were exercised at API level.
+  scripts (not checked into the repository). New scheduled-job/plan-limit/metrics
+  tests use Prisma mocks/unit fakes rather than a live database suite. See
+  `KNOWN_ISSUES.md`.
+- Only 4 Playwright smoke tests cover a subset of the 22 required E2E workflows;
+  the remaining workflows were exercised at API level. CSP is asserted on
+  `/login`; browser console CSP-violation collection across every page is not
+  automated.
+- Scheduled jobs unit tests cover per-tenant lock skipping, accrual idempotency,
+  absence filtering/notifications, and retention failure handling; the live
+  worker smoke ran against local existing data where absence detection examined
+  0 rows (Saturday) and retention was disabled, so those production rows were
+  not exercised live.
+- Plan-limit live checks used a temporary plan and fresh QA tenant; billing
+  plan-change UI and concurrency under simultaneous requests were not stress
+  tested.
+- Metrics scrape and dependency-gauge assertions ran locally; no external
+  Prometheus scrape, alerting rules, or outage failure injection for gauges
+  returning 0 was executed.
 - No malware-scan, failure-injection (Redis/storage outage), load/performance, or
   accessibility (axe) tests were executed.
 - Coverage thresholds (≥85% overall / ≥95% critical paths) are not configured

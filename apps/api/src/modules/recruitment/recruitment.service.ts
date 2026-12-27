@@ -22,6 +22,7 @@ import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { addDays, parseDateOnly } from "../../common/utils";
+import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 const CLOSED_APPLICATION_STAGES = new Set(["HIRED", "REJECTED", "WITHDRAWN"]);
 const OFFER_ACTIVE_STATUSES = ["DRAFT", "SENT", "ACCEPTED"] as const;
@@ -53,6 +54,7 @@ export class RecruitmentService {
     private readonly audit: AuditService,
     private readonly sequences: NumberSequenceService,
     private readonly outbox: OutboxService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   private async validateRequisitionRefs(
@@ -912,6 +914,7 @@ export class RecruitmentService {
       ]);
       if (!candidate || candidate.tenantId !== user.tenantId) throw notFound("CANDIDATE_NOT_FOUND", "Candidate not found");
       if (!requisition || requisition.tenantId !== user.tenantId) throw notFound("REQUISITION_NOT_FOUND", "Job requisition not found");
+      await this.planLimits.assertCanAddEmployee(tx, user.tenantId);
       if (input.workScheduleId) {
         const schedule = await tx.workSchedule.findUnique({ where: { id: input.workScheduleId } });
         if (!schedule || schedule.tenantId !== user.tenantId) throw badRequest("INVALID_SCHEDULE", "Work schedule not found");

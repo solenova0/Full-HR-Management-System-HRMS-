@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD, APP_PIPE } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
 import { ConfigModule } from "@nestjs/config";
 import { ZodValidationPipe } from "nestjs-zod";
 import { CommonModule } from "./common/common.module";
@@ -18,6 +18,8 @@ import { EmployeesModule } from "./modules/employees/employees.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HealthModule } from "./modules/health/health.module";
 import { LeaveModule } from "./modules/leave/leave.module";
+import { MetricsInterceptor } from "./modules/metrics/metrics.interceptor";
+import { MetricsModule } from "./modules/metrics/metrics.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { OffboardingModule } from "./modules/offboarding/offboarding.module";
 import { OnboardingModule } from "./modules/onboarding/onboarding.module";
@@ -55,12 +57,14 @@ import { TrainingModule } from "./modules/training/training.module";
     SubscriptionsModule,
     ReportsModule,
     AuditModule,
+    MetricsModule,
   ],
   providers: [
     ReferenceDataService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
     { provide: APP_PIPE, useFactory: () => new ZodValidationPipe() },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],

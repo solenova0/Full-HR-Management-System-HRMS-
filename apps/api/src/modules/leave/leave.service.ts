@@ -14,6 +14,12 @@ import type {
   UpdateLeaveTypeDto,
 } from "../../common/dto";
 import { badRequest, conflict, forbidden, notFound } from "../../common/errors";
+import {
+  computeAvailable,
+  computeInitialBalance,
+  selectLeavePolicy,
+  yearBounds,
+} from "../../common/leave-balance.calculator";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { addDays, eachDate, formatDateOnly, parseDateOnly, round2 } from "../../common/utils";
@@ -21,10 +27,6 @@ import { addDays, eachDate, formatDateOnly, parseDateOnly, round2 } from "../../
 function num(value: Prisma.Decimal | number | string | null | undefined): number {
   if (value === null || value === undefined) return 0;
   return Number(value.toString());
-}
-
-function yearBounds(year: number): { start: Date; end: Date } {
-  return { start: new Date(Date.UTC(year, 0, 1)), end: new Date(Date.UTC(year, 11, 31)) };
 }
 
 interface WorkingDay {
@@ -67,16 +69,7 @@ export class LeaveService {
       },
       orderBy: { effectiveFrom: "desc" },
     });
-    const matching = policies.filter((policy) => {
-      if (policy.locationId && policy.locationId !== employee.locationId) return false;
-      if (policy.employmentType && policy.employmentType !== employee.employmentType) return false;
-      return true;
-    });
-    matching.sort((a, b) => {
-      const score = (p: typeof a) => (p.locationId ? 2 : 0) + (p.employmentType ? 1 : 0);
-      return score(b) - score(a);
-    });
-    return matching[0] ?? null;
+    return selectLeavePolicy(policies, employee, year);
   }
 
   private async ensureBalance(
@@ -91,48 +84,22 @@ export class LeaveService {
     });
     if (existing) return existing;
     const policy = await this.findPolicy(tx, tenantId, employee, leaveTypeId, year);
-    let entitled = 0;
-    let accrued = 0;
-    let carryOver = 0;
-    if (policy) {
-      const entitlement = num(policy.entitlementDays);
-      if (policy.accrualMethod === "ANNUAL_GRANT") {
-        if (policy.effectiveFrom <= yearBounds(year).end) entitled = entitlement;
-      } else if (policy.accrualMethod === "MONTHLY_ACCRUAL") {
-        const { start: yearStart, end: yearEnd } = yearBounds(year);
-        const effectiveStart = policy.effectiveFrom.getTime() > yearStart.getTime() ? policy.effectiveFrom : yearStart;
-        const now = new Date();
-        const asOf =
-          year < now.getUTCFullYear() ? yearEnd : year > now.getUTCFullYear() ? effectiveStart : now;
-        if (asOf.getTime() >= effectiveStart.getTime()) {
-          let months = (asOf.getUTCFullYear() - effectiveStart.getUTCFullYear()) * 12 + (asOf.getUTCMonth() - effectiveStart.getUTCMonth()) + 1;
-          months = Math.max(0, Math.min(12, months));
-          accrued = months * num(policy.accrualRateDays);
-          if (entitlement > 0) accrued = Math.min(accrued, entitlement);
-        }
-      }
-      const maxCarry = num(policy.maxCarryOverDays);
-      if (maxCarry > 0) {
-        const previous = await tx.leaveBalance.findUnique({
-          where: { tenantId_employeeId_leaveTypeId_year: { tenantId, employeeId: employee.id, leaveTypeId, year: year - 1 } },
-        });
-        if (previous) {
-          const remaining =
-            num(previous.entitledDays) + num(previous.accruedDays) + num(previous.carryOverDays) + num(previous.adjustmentDays) -
-            num(previous.usedDays) - num(previous.pendingDays);
-          carryOver = Math.max(0, Math.min(remaining, maxCarry));
-        }
-      }
-    }
+    const previous =
+      policy && num(policy.maxCarryOverDays) > 0
+        ? await tx.leaveBalance.findUnique({
+            where: { tenantId_employeeId_leaveTypeId_year: { tenantId, employeeId: employee.id, leaveTypeId, year: year - 1 } },
+          })
+        : null;
+    const initial = computeInitialBalance(policy, previous, year, new Date());
     return tx.leaveBalance.create({
       data: {
         tenantId,
         employeeId: employee.id,
         leaveTypeId,
         year,
-        entitledDays: round2(entitled).toFixed(2),
-        accruedDays: round2(accrued).toFixed(2),
-        carryOverDays: round2(carryOver).toFixed(2),
+        entitledDays: initial.entitledDays.toFixed(2),
+        accruedDays: initial.accruedDays.toFixed(2),
+        carryOverDays: initial.carryOverDays.toFixed(2),
       },
     });
   }
@@ -145,10 +112,7 @@ export class LeaveService {
     usedDays: Prisma.Decimal;
     pendingDays: Prisma.Decimal;
   }): number {
-    return round2(
-      num(balance.entitledDays) + num(balance.accruedDays) + num(balance.carryOverDays) + num(balance.adjustmentDays) -
-        num(balance.usedDays) - num(balance.pendingDays),
-    );
+    return computeAvailable(balance);
   }
 
   async listTypes(user: AuthUser) {

@@ -10,6 +10,7 @@ import { OutboxService } from "../../common/outbox.service";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { sha256Hex } from "../../common/utils";
+import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 @Injectable()
 export class AccessService {
@@ -20,6 +21,7 @@ export class AccessService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: ConfigService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   private get isProduction(): boolean {
@@ -276,6 +278,7 @@ export class AccessService {
       }
       const pending = await tx.invitation.findFirst({ where: { tenantId: user.tenantId, email: input.email, status: "PENDING" } });
       if (pending) throw conflict("INVITATION_PENDING", "A pending invitation already exists for this email");
+      await this.planLimits.assertCanAddMember(tx, user.tenantId);
       const token = this.crypto.generateOpaqueToken(user.tenantId);
       const expiresAt = new Date(Date.now() + 7 * 86_400_000);
       const revoked = await tx.invitation.findFirst({ where: { tenantId: user.tenantId, email: input.email, status: "REVOKED" } });

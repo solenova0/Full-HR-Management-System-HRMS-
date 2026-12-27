@@ -31,6 +31,7 @@ import type {
 import { BootstrapService } from "./bootstrap.service";
 import type { AuthContext } from "./session.service";
 import { SessionService } from "./session.service";
+import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 interface MembershipLookupRow {
   user_id: string;
@@ -61,6 +62,7 @@ export class AuthService {
     private readonly sequences: NumberSequenceService,
     private readonly bootstrap: BootstrapService,
     private readonly config: ConfigService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   private get isProduction(): boolean {
@@ -641,6 +643,7 @@ export class AuthService {
       if (membership && membership.status === "ACTIVE") {
         throw conflict("ALREADY_MEMBER", "You are already a member of this company");
       }
+      await this.planLimits.assertCanAddMember(tx, tenantId);
       if (membership) {
         membership = await tx.membership.update({
           where: { id: membership.id },
@@ -658,6 +661,7 @@ export class AuthService {
           where: { tenantId, email: { equals: invitation.email, mode: "insensitive" }, deletedAt: null },
         });
         if (!employee) {
+          await this.planLimits.assertCanAddEmployee(tx, tenantId);
           const defaults = await tx.workSchedule.findFirst({
             where: { tenantId },
             orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],

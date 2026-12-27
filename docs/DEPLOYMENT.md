@@ -6,9 +6,10 @@
 Browser ──HTTPS──> Caddy ──/api/*, /health*──> API (NestJS, port 4000)
                        └──everything else─────> Web (Next.js, port 3000)
 API ──PostgreSQL (RLS, role hrms_app)──> PostgreSQL 17
-API ──outbox/queues──> Redis 7 ──> Worker (NestJS worker process)
+API ──outbox/queues──> Redis 7 ──> Worker (NestJS worker process + scheduled jobs)
 API/Worker ──S3 API──> MinIO/S3 private bucket (or local disk driver)
 API ──SMTP──> Mailpit (local) or SMTP provider
+Prometheus (optional) ──Bearer token──> API /metrics
 ```
 
 The API and worker use the same image (`infra/docker/api.Dockerfile`) with
@@ -39,6 +40,13 @@ Copy `.env.example` to `.env` for local development and replace all
 | `MAX_UPLOAD_BYTES`, `PAYROLL_DEFAULT_CURRENCY` | Upload cap and default currency |
 | `SWAGGER_ENABLED` | Force-enable `/api/docs` when `NODE_ENV=production` |
 | `ALLOW_PRODUCTION_SEED` | Required explicit opt-in for `prisma/seed.ts` in production (avoid) |
+| `METRICS_ENABLED`, `METRICS_TOKEN` | Opt-in Prometheus `GET /metrics`; requires both `true` and a non-empty bearer token, otherwise returns `404` (`401` for a wrong token) |
+| `SCHEDULED_JOBS_ENABLED` | Enables worker cron registration (default `true` in Compose; API does not load the scheduling module) |
+| `SCHEDULED_JOBS_TIMEZONE` | Cron timezone (default `UTC`); job execution still resolves each tenant’s timezone for business dates |
+| `LEAVE_ACCRUAL_CRON`, `CARRYOVER_EXPIRY_CRON`, `ABSENCE_DETECTION_CRON`, `DOCUMENT_RETENTION_CRON` | 6-field cron expressions (seconds first); defaults `0 15 0 1 * *`, `0 30 0 * * *`, `0 0 1 * * *`, `0 0 2 * * *` |
+| `SCHEDULED_JOBS_RUN_ON_BOOT` | If `true`, run all scheduled jobs once after worker startup (useful for controlled backfills/smoke; safe due idempotency + advisory locks) |
+| `ABSENCE_LOOKBACK_DAYS` | Number of prior local days checked by absence detection (default `1`, minimum `1`) |
+| `DOCUMENT_RETENTION_DAYS` | Global retention days for soft-deleted documents; `0` (default) disables unless a tenant sets `features.documentRetentionDays` (explicit tenant `0` disables) |
 
 Compose host-port overrides: `POSTGRES_PORT` (55432), `REDIS_PORT` (56379),
 `MINIO_PORT` (59000), `MINIO_CONSOLE_PORT` (59001), `MAILPIT_SMTP_PORT` (51025),
@@ -60,11 +68,25 @@ pnpm dev            # API :4000, web :3000
 ```
 
 Run the background worker in a separate terminal when testing email/outbox
-processing:
+processing and scheduled jobs:
 
 ```bash
 pnpm --filter @hrms/api start:worker   # after pnpm build
 ```
+
+Scheduled jobs (leave accrual, carryover expiry, absence detection, document
+retention) are only instantiated in the worker process. To run them once
+immediately without registering cron timers:
+
+```bash
+SCHEDULED_JOBS_ENABLED=false SCHEDULED_JOBS_RUN_ON_BOOT=true \
+  pnpm --filter @hrms/api start:worker
+```
+
+Each job loops over non-deleted tenants, takes a transaction-scoped advisory
+lock per tenant/job (`pg_try_advisory_xact_lock`), and skips a tenant when
+another worker holds the lock. Re-running jobs is idempotent; failures are
+isolated per tenant and logged in the worker summary.
 
 Seeded demo tenant: `demo`, owner `owner@demo.hrms.local` (password
 `DemoPass123!`); additional seeded users use the same password and
@@ -86,7 +108,7 @@ Services and defaults:
 | `mailpit` | SMTP sink + web UI | `localhost:51025` SMTP, `:58025` UI |
 | `migrate` | One-shot `prisma migrate deploy` using owner URL | exits on success |
 | `api` | NestJS API | `localhost:4000` |
-| `worker` | Outbox relay + BullMQ processors | none |
+| `worker` | Outbox relay + BullMQ processors + scheduled jobs | none |
 | `web` | Next.js production server | `localhost:3000` |
 | `caddy` | Reverse proxy (`/api/*`, `/health*` → API; rest → web) | `http://localhost:8080` |
 
@@ -129,14 +151,37 @@ route. `migrate` runs before API/worker/web start. Images run as the non-root
    pre-deploy backup into a new database and switch `DATABASE_URL` after
    verification.
 
-### Reverse proxy notes
+### Reverse proxy, CSP, and metrics
 
 `infra/caddy/Caddyfile` serves all traffic on `SITE_ADDRESS`, proxies `/api/*`
 and `/health*` to `api:4000`, and everything else to `web:3000`. Set
 `SITE_ADDRESS=your.domain` with ports 80/443 reachable for automatic TLS
 (Caddy stores certs in the `hrms_caddy_data` volume). For a non-Caddy proxy,
 preserve the same routes and configure the Next.js build arg
-`NEXT_PUBLIC_API_URL=/api/v1`. Add a CSP at the proxy/CDN level if required.
+`NEXT_PUBLIC_API_URL=/api/v1`.
+
+The Next.js app applies a per-request nonce-based CSP and static security
+headers through `apps/web/src/proxy.ts` (Next 16 proxy convention). Pages are
+rendered dynamically (`await connection()` in the root layout) so Next can
+attach the request nonce to framework/page scripts. In production, Helmet
+protects API responses, Caddy adds `X-Content-Type-Options`, `X-Frame-Options`,
+`Referrer-Policy`, `Permissions-Policy`, and HTTPS-only HSTS, and strips `Server`.
+Do not add a second static CSP at a CDN/proxy that would override the nonce
+header; if using a non-Caddy edge proxy, preserve the `Content-Security-Policy`
+and `X-Forwarded-Proto` headers and forward TLS metadata correctly. If
+`NEXT_PUBLIC_API_URL` is an absolute URL at runtime, its origin is included in
+`connect-src`; keep `/api/v1` relative in the standard Compose build so browser
+calls are same-origin and proxied through Next rewrites.
+
+Prometheus metrics are opt-in: set `METRICS_ENABLED=true` and a strong
+`METRICS_TOKEN`, then scrape `GET /metrics` on the API origin with
+`Authorization: Bearer <token>`. The endpoint is outside `/api/v1`, skipped by
+the HTTP metrics interceptor, and not exposed by the default Caddy routes; scrape
+it over the internal network or add an authenticated/allowlisted proxy route.
+The endpoint returns `404 METRICS_DISABLED` when disabled or when no token is
+configured, and `401 METRICS_UNAUTHORIZED` for an invalid token. No
+Prometheus/Grafana/alerting or log-shipping stack is bundled; configure those
+operationally for production SLAs.
 
 ## Backup and restore
 
@@ -190,8 +235,17 @@ Configure branch protection to require CI jobs on `main`.
       performed periodically.
 - [ ] S3 bucket private, versioned, lifecycle/retention policy aligned with
       document policy.
-- [ ] Worker running (healthcheck in Compose) and queue/outbox monitored.
+- [ ] Worker running (healthcheck in Compose) with scheduled jobs enabled and
+      logs monitored; queue/outbox and job summaries checked.
+- [ ] Scheduled job cron expressions/timezone reviewed; document retention
+      policy (`DOCUMENT_RETENTION_DAYS` or tenant `features.documentRetentionDays`)
+      approved before enabling; periodic automated backup restore verification
+      still scheduled operationally.
 - [ ] `COOKIE_SECURE=true`, HTTPS only, CORS limited to the web origin.
-- [ ] Log aggregation, error tracking, DB/Redis/queue/backup alerts configured
-      (no in-app `/metrics` or alerting is bundled).
+- [ ] CSP/security headers verified through the production proxy; HSTS active
+      only on HTTPS.
+- [ ] Log aggregation, error tracking, DB/Redis/queue/backup alerts configured.
+      If using the built-in Prometheus endpoint, `METRICS_ENABLED=true`,
+      `METRICS_TOKEN` set/rotated, scrape restricted, and external
+      Prometheus/Grafana/alerting configured (not bundled).
 - [ ] Swagger disabled in production unless intentionally enabled.

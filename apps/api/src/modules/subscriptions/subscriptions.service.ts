@@ -14,6 +14,7 @@ import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { addDays, formatDateOnly, parseDateOnly } from "../../common/utils";
+import { PlanLimitsService } from "./plan-limits.service";
 
 function money(value: Prisma.Decimal | string | number): string {
   return new Prisma.Decimal(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
@@ -34,6 +35,7 @@ export class SubscriptionsService {
     private readonly audit: AuditService,
     private readonly numbers: NumberSequenceService,
     private readonly outbox: OutboxService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   async listPlans(user: AuthUser) {
@@ -78,22 +80,10 @@ export class SubscriptionsService {
     });
   }
 
-  private async usageCounts(tx: Prisma.TransactionClient, tenantId: string) {
-    const [activeMemberships, activeEmployees] = await Promise.all([
-      tx.membership.count({ where: { tenantId, status: "ACTIVE" } }),
-      tx.employee.count({ where: { tenantId, deletedAt: null, status: { not: "TERMINATED" } } }),
-    ]);
-    return { activeMemberships, activeEmployees };
-  }
-
   async getSubscription(user: AuthUser) {
     return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const subscription = await tx.subscription.findFirst({
-        where: { tenantId: user.tenantId },
-        orderBy: { createdAt: "desc" },
-      });
-      const plan = subscription ? await tx.plan.findUnique({ where: { id: subscription.planId } }) : null;
-      const usage = await this.usageCounts(tx, user.tenantId);
+      const { subscription, plan } = await this.planLimits.subscriptionWithPlan(tx, user.tenantId);
+      const usage = await this.planLimits.activeUsage(tx, user.tenantId);
       return {
         subscription: subscription
           ? {
@@ -118,7 +108,7 @@ export class SubscriptionsService {
       if (!plan || (!plan.isActive && plan.id !== existing?.planId)) {
         throw badRequest("INVALID_PLAN", "Plan not found or inactive");
       }
-      const usage = await this.usageCounts(tx, user.tenantId);
+      const usage = await this.planLimits.activeUsage(tx, user.tenantId);
       if (input.seats !== undefined && input.seats < usage.activeMemberships) {
         throw conflict(
           "SEATS_BELOW_ACTIVE_MEMBERS",

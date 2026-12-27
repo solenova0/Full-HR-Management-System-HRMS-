@@ -135,3 +135,123 @@ validation pending.
   stack; deploy to staging with TLS/managed services.
 - Address or risk-accept Medium/Low items and run a production-like restore
   drill.
+
+---
+
+## 2026-12-27 — Medium Hardening Pass
+
+**State:** Approved medium hardening batch implemented and verified locally:
+scheduled jobs, plan-limit enforcement, Prometheus metrics, and nonce-based
+CSP/security headers. No Prisma schema migration was required.
+
+### Actions
+
+- Implemented worker scheduled jobs (`scheduled-jobs` module):
+  - `ScheduledJobsService` registers `leave-accrual`, `carryover-expiry`,
+    `absence-detection`, and `document-retention` crons via `@nestjs/schedule`
+    + `cron` when `SCHEDULED_JOBS_ENABLED=true`; optional
+    `SCHEDULED_JOBS_RUN_ON_BOOT=true` runs all jobs once.
+  - Each job enforces RLS per tenant through `TenantPrismaService.run`, takes
+    `pg_try_advisory_xact_lock(hashtextextended('scheduled:<job>:<tenant>', 0))`,
+    skips locked tenants, isolates per-tenant errors, and logs summary counts.
+  - Leave accrual initializes/tops up `leave_balances` and writes
+    `ACCRUAL`/`CARRY_OVER` ledger entries; carryover expiry writes `EXPIRY`
+    entries after the policy expiry month; absence detection uses tenant
+    timezone/lookback, work schedule day, holidays, approved leave, and existing
+    summary/session checks before creating `ABSENT` summaries and `ATTENDANCE`
+    notifications; retention is opt-in (global `DOCUMENT_RETENTION_DAYS` or tenant
+    `features.documentRetentionDays`, explicit `0` disables), deletes storage
+    first, removes logs/rows, and audits `documents.retention_purged`.
+  - Added shared pure `leave-balance.calculator.ts` and `timezone.ts`; refactored
+    `leave.service.ts` to use the shared calculator. Wired scheduling only into
+    `WorkerModule`.
+- Implemented plan-limit enforcement (`KI-011`):
+  - Added `PlanLimitsService` in subscriptions: locks the latest tenant
+    subscription row `FOR UPDATE`, resolves its plan, and counts active
+    non-terminated employees and active memberships; no subscription means no
+    enforcement; errors are `PLAN_EMPLOYEE_LIMIT_EXCEEDED` /
+    `PLAN_SEAT_LIMIT_EXCEEDED` (409).
+  - Enforced at employee create, recruitment offer hire, invitation create, and
+    invitation acceptance (seat check + employee check when invitation creates
+    an employee). Updated module imports and `SubscriptionsService` usage.
+- Implemented Prometheus metrics (`KI-006`):
+  - Added `metrics` module with `Registry`, Node/process defaults,
+    `http_requests_total`, `http_request_duration_seconds` (method/route/status),
+    and `hrms_db_up`/`hrms_redis_up` gauges; global interceptor records finished
+    HTTP requests and skips `/metrics` and health paths.
+  - `GET /metrics` is excluded from the `/api/v1` global prefix, requires
+    `METRICS_ENABLED=true` plus non-empty `METRICS_TOKEN`, validates the bearer
+    token with `timingSafeEqual`, returns `404 METRICS_DISABLED` or `401
+    METRICS_UNAUTHORIZED`, and sets Prometheus content type + `no-store`.
+- Implemented CSP/security headers (`KI-005` narrowed):
+  - Added pure `apps/web/src/lib/security-headers.ts` and Next 16
+    `apps/web/src/proxy.ts` generating a per-request nonce; CSP uses
+    `script-src 'self' 'nonce-…' 'strict-dynamic'` (+ `'unsafe-eval'` only in
+    dev), `style-src 'self' 'unsafe-inline'`, API origin in `connect-src` when
+    `NEXT_PUBLIC_API_URL` is absolute, dev HMR `ws:`/`wss:`, and
+    `frame-ancestors 'none'`; sets static security headers and production+
+    HTTPS-only HSTS.
+  - Root layout awaits `connection()` so pages render dynamically and Next
+    attaches the request nonce to scripts; Caddy adds `Permissions-Policy` and
+    HTTPS-only HSTS while retaining existing headers.
+- Added dependencies `prom-client@15.1.3` and `cron@4.4.0` to `@hrms/api`; updated
+  `.env.example` and Compose env with metrics/scheduled-job/retention settings.
+- Added unit tests for leave calculator, timezone, scheduled jobs, plan limits,
+  metrics controller, and web security headers; added Playwright CSP/security
+  header assertion.
+- Updated `KNOWN_ISSUES.md`, `REQUIREMENTS_TRACEABILITY.md`, `TESTING.md`,
+  `DEPLOYMENT.md`, `API_DOCUMENTATION.md`, `SECURITY.md`, and `README.md`.
+
+### Decisions
+
+- Use Next 16's `proxy.ts` convention instead of deprecated `middleware.ts`;
+  nonce CSP requires dynamic rendering, so root layout opts in with
+  `await connection()`.
+- Keep scheduled-job instantiation worker-only. Compose shares the API env
+  anchor, but the API module does not import `ScheduledJobsModule`; advisory
+  locks and idempotent writes make retries and multi-worker deployments safe.
+- Leave retention disabled by default (`DOCUMENT_RETENTION_DAYS=0` until
+  explicitly configured globally or per tenant); delete storage before DB rows
+  so a storage failure leaves the document retryable.
+- Narrow known issues honestly rather than closing broader items: periodic
+  automated backup verification (KI-002), MFA/email-verification enforcement and
+  per-account lockout (KI-005), external monitoring/alerting/log shipping
+  (KI-006), and expanded integration/security suites (KI-004) remain open.
+- CSP keeps `style-src 'unsafe-inline'` for inline component/Next styles while
+  constraining scripts via nonce + `strict-dynamic`; no `unsafe-eval` in
+  production.
+
+### Findings
+
+- Verified 2026-12-27: `pnpm build` 4/4, `pnpm lint` 6/6, `pnpm typecheck` 6/6,
+  `pnpm test` API 8 suites/38 tests + web 4 files/15 tests (53 total),
+  `pnpm test:e2e` 4/4 with CSP active, `prisma validate`, `pnpm audit --prod
+  --audit-level high` clean, and `docker compose config -q`.
+- Live worker smoke with `SCHEDULED_JOBS_ENABLED=false
+  SCHEDULED_JOBS_RUN_ON_BOOT=true` ran all four jobs across 38 local tenants with
+  0 failures: leave accrual examined 288/changed 254; carryover expiry,
+  absence detection, and retention examined 0/changed 0 (absence target was a
+  Saturday; retention disabled). Immediate repeat leave accrual changed 0. A
+  separate worker smoke with `SCHEDULED_JOBS_ENABLED=true` registered all four
+  cron jobs with default expressions/timezone and shut down cleanly on SIGTERM.
+- Live `/metrics` returned 401 without/wrong bearer and 200 with token,
+  reporting HTTP + dependency metrics; `/metrics` scrapes were excluded from
+  HTTP metrics.
+- Live CSP check on built `/login`: header nonce matched all 18 script tags;
+  static security headers present; Playwright now asserts this.
+- Live plan-limit check on throwaway QA tenant `qa-limit-my66mnx6` with a temp
+  plan (`employeeLimit=1`, `seats=1`): employee create → 409
+  `PLAN_EMPLOYEE_LIMIT_EXCEEDED`, invitation → 409 `PLAN_SEAT_LIMIT_EXCEEDED`;
+  after restoring original plan, employee create → 201; temp plan deleted.
+- The live worker run initialized 254 leave balances in the local QA database
+  (expected job behavior); no schema changes or new commit were made.
+
+### Next
+
+- Review/commit the hardening changes; rebuild Docker images and run CI.
+- Configure external Prometheus scraping/alerts and centralized logging in
+  staging; exercise failure injection and secret rotation where applicable.
+- Automate periodic backup restore verification, and add MFA/email-verification
+  enforcement/per-account lockout if required by policy.
+- Expand committed integration/authorization/tenant-isolation/concurrency
+  suites and complete staging/full-Compose validation.

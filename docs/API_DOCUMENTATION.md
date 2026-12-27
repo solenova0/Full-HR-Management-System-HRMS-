@@ -3,6 +3,7 @@
 **Base URL:** `http://localhost:4000/api/v1` (local development)
 **OpenAPI UI:** `GET /api/docs` (enabled when `NODE_ENV !== "production"` or `SWAGGER_ENABLED=true`)
 **Health probes:** `GET /health`, `GET /health/live`, `GET /health/ready` and their `/api/v1/health*` equivalents
+**Metrics:** `GET /metrics` (outside `/api/v1`, opt-in bearer token; see [Health and metrics](#health-and-metrics))
 
 All request and response bodies are JSON unless noted. Validation is performed with
 shared Zod schemas from `packages/contracts`; unknown fields are rejected.
@@ -255,10 +256,48 @@ the worker (`MAIL_TRANSPORT=log` or `smtp`).
 | GET | `/billing/plans`, `/billing/subscription`, `/billing/invoices`, `/billing/invoices/:id` | `billing:read` | Plans, subscription, invoices |
 | POST/PUT | `/billing/plans`, `/billing/subscription`, `/billing/invoices`, `/billing/invoices/:id/pay`, `/billing/invoices/:id/void` | `billing:manage` | Manage plans, subscription, invoices |
 
-## Health
+Plan limits are enforced when a tenant has a subscription: employee creation
+(`POST /employees`), recruitment offer hiring, member invitations
+(`POST /invitations`), and invitation acceptance check the latest subscription
+row and return `409` with code `PLAN_EMPLOYEE_LIMIT_EXCEEDED` or
+`PLAN_SEAT_LIMIT_EXCEEDED` when the configured limit is reached. Tenants
+without a subscription are not blocked.
+
+## Health and metrics
 
 - `GET /health` (or `/api/v1/health`) — `{ status, database, redis, timestamp }`;
   `status` is `ok` only when database is reachable.
 - `GET /health/live` — process liveness, no dependencies.
 - `GET /health/ready` — returns `200` when healthy, `503` when database is down
   (Redis is reported separately).
+- `GET /metrics` — Prometheus text exposition (`Content-Type:
+  text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`). The
+  route is outside the `/api/v1` prefix and is hidden unless
+  `METRICS_ENABLED=true` and `METRICS_TOKEN` is non-empty; require
+  `Authorization: Bearer <METRICS_TOKEN>` (`404 METRICS_DISABLED` when disabled
+  or unconfigured, `401 METRICS_UNAUTHORIZED` for a missing/wrong token).
+  Includes Node/process defaults plus `http_requests_total`,
+  `http_request_duration_seconds` (labels: `method`, `route`, `status`,
+  `app="hrms-api"`), and dependency gauges `hrms_db_up` / `hrms_redis_up`.
+  `/metrics` and health requests are excluded from HTTP request metrics.
+
+## Background jobs
+
+The worker process (`node dist/worker.js`) registers optional cron jobs through
+`@nestjs/schedule`/`cron` when `SCHEDULED_JOBS_ENABLED=true`:
+
+- `leave-accrual` — initializes/tops up monthly accrued leave balances and
+  writes ledger entries (`ACCRUAL`/`CARRY_OVER`) idempotently.
+- `carryover-expiry` — expires unused carry-over after the policy expiry month
+  and writes `EXPIRY` ledger entries.
+- `absence-detection` — for prior local days (`ABSENCE_LOOKBACK_DAYS`), creates
+  `ABSENT` attendance summaries for scheduled working days without approved
+  leave, holiday, existing summary, or attendance session; notifies the
+  employee/manager (`ATTENDANCE` category).
+- `document-retention` — purges soft-deleted documents older than
+  `DOCUMENT_RETENTION_DAYS` (or tenant `features.documentRetentionDays`; `0`
+  disables), deleting storage first and writing a
+  `documents.retention_purged` audit entry.
+
+Cron expressions, timezone, run-on-boot, retention, and advisory-lock behavior
+are documented in `DEPLOYMENT.md`.
