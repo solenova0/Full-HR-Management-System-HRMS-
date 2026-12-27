@@ -114,7 +114,7 @@ jobs:
 
       - name: Create runtime database role
         run: |
-          docker run --rm --network host -e PGPASSWORD=hrms_owner_password postgres:17-alpine \
+          docker run --rm -i --network host -e PGPASSWORD=hrms_owner_password postgres:17-alpine \
             psql -h localhost -p 55432 -U hrms_owner -d hrms -v ON_ERROR_STOP=1 \
             -f - < infra/postgres/init/01-roles.sql
 
