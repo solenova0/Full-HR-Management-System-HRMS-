@@ -121,11 +121,11 @@ jobs:
       - name: Apply migrations
         run: pnpm db:migrate
 
-      - name: Seed demo tenant
-        run: pnpm db:seed
-
       - name: Build
         run: pnpm build
+
+      - name: Seed demo tenant
+        run: pnpm db:seed
 
       - name: Install Playwright Chromium
         run: pnpm --filter @hrms/web exec playwright install --with-deps chromium
