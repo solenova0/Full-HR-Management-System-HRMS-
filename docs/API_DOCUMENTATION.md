@@ -173,7 +173,7 @@ rest and projected/masked unless the caller has the required permission/scope.
 | POST | `/payroll/runs/:id/approve` | `payroll:approve` | Approve; preparer cannot approve own run (`SEPARATION_OF_DUTIES`) |
 | POST | `/payroll/runs/:id/finalize` | `payroll:finalize` | Finalize and issue payslips |
 | POST | `/payroll/runs/:id/cancel` | `payroll:manage` | Cancel non-finalized run |
-| GET/POST | `/payroll/runs/:id/adjustments` | `payroll:read_all` / `payroll:manage` | Adjustments |
+| GET/POST | `/payroll/runs/:id/adjustments` | `payroll:read_all` / `payroll:manage` | Adjustments (optional `componentId`, `description`, `amount`, `kind`, `reason`) |
 | DELETE | `/payroll/runs/:id/adjustments/:adjustmentId` | `payroll:manage` | Remove adjustment |
 | GET | `/payroll/payslips`, `/payroll/payslips/:id` | `payroll:read_self` | Payslips with self/team/tenant scope |
 
@@ -205,6 +205,9 @@ Hiring an accepted offer creates an employee record and employment history.
 | GET | `/offboarding/instances/:id` | `onboarding:read` |
 | PATCH | `/offboarding/instances/:id/tasks/:taskId` | `onboarding:read` (self task) / manage |
 | PUT | `/offboarding/instances/:id/exit-interview` | `onboarding:manage` |
+| GET | `/offboarding/instances/:id/final-settlement` | `payroll:read_all` |
+| POST | `/offboarding/instances/:id/final-settlement` | `payroll:manage` |
+| DELETE | `/offboarding/instances/:id/final-settlement/adjustments/:adjustmentId` | `payroll:manage` |
 
 Recording an exit interview is an idempotent upsert keyed by offboarding
 instance. It accepts `interviewDate` (`YYYY-MM-DD`), `responses` (JSON object of
@@ -213,6 +216,23 @@ optional `rehireEligible`. Cancelled offboarding instances return `409
 OFFBOARDING_CANCELLED`; the response returns the offboarding detail with
 `exitInterview.conductedBy`. List responses include an `exitInterview` summary
 (`offboardingId`, `interviewDate`, `rehireEligible`) or `null`.
+
+Final settlement exposes manual payroll adjustments linked to an offboarding
+instance. `GET` returns `{ offboardingId, employeeId, currency, eligibleRuns,
+adjustments }`, where eligible runs are editable (`DRAFT`, `CALCULATED`,
+`FAILED`) runs for `OPEN` periods where the employee was employed and had an
+active overlapping salary assignment. `POST` accepts `{ payrollRunId,
+componentId?, description, amount, kind: "ADDITION"|"DEDUCTION", reason }` and
+creates a `payroll_adjustments` row with `offboardingId`; `DELETE` removes a
+linked adjustment from a non-locked run. Create/delete reset `CALCULATED`/`FAILED`
+runs to `DRAFT` and audit `payroll_adjustment.created`/`.deleted` with
+`offboardingId`. Rejections: `400 INVALID_PERIOD`/`INVALID_EMPLOYEE`,
+`404 OFFBOARDING_NOT_FOUND`/`PAYROLL_ADJUSTMENT_NOT_FOUND`, `409
+OFFBOARDING_CANCELLED`, `409 PAYROLL_PERIOD_CLOSED`, `409
+EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN`, and `409 PAYROLL_RUN_LOCKED`.
+`payroll_officer` also holds `onboarding:read` to view the offboarding checklist
+without granting `hr_manager` payroll access. Automatic statutory final
+settlement formulas are not calculated (KI-010).
 
 ## Performance and training
 

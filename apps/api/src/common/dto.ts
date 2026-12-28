@@ -44,6 +44,7 @@ import {
   emergencyContactSchema,
   employeeListQuerySchema,
   enrollTrainingSchema,
+  finalSettlementAdjustmentSchema,
   forgotPasswordSchema,
   hireOfferSchema,
   interviewFeedbackSchema,
@@ -167,6 +168,7 @@ export class CreatePayrollPeriodDto extends createZodDto(createPayrollPeriodSche
 export class CreatePayrollRunDto extends createZodDto(createPayrollRunSchema) {}
 export class PayrollRunDecisionDto extends createZodDto(payrollRunDecisionSchema) {}
 export class PayrollAdjustmentDto extends createZodDto(payrollAdjustmentSchema) {}
+export class FinalSettlementAdjustmentDto extends createZodDto(finalSettlementAdjustmentSchema) {}
 export class PayrollRulesDto extends createZodDto(payrollRulesSchema) {}
 export class PayslipListQueryDto extends createZodDto(payslipListQuerySchema) {}
 

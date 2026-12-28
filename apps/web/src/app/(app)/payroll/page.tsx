@@ -1398,7 +1398,16 @@ function RunDetailDialog({ runId, onClose }: { runId: string | null; onClose: ()
                       label: "Employee",
                       render: (row: Record<string, any>) => (row.employee ? fullName(row.employee) : "—"),
                     },
-                    { key: "description", label: "Description" },
+                    {
+                      key: "description",
+                      label: "Description",
+                      render: (row: Record<string, any>) => (
+                        <div className="flex items-center gap-2">
+                          <span>{row.description}</span>
+                          {row.offboardingId ? <Badge variant="outline">Final settlement</Badge> : null}
+                        </div>
+                      ),
+                    },
                     { key: "kind", label: "Kind" },
                     {
                       key: "amount",

@@ -4,11 +4,11 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { createOffboardingSchema, recordExitInterviewSchema } from "@hrms/contracts";
+import { createOffboardingSchema, finalSettlementAdjustmentSchema, recordExitInterviewSchema } from "@hrms/contracts";
 import { api, errorMessage } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
 import { useEmployeeOptions } from "@/lib/reference";
-import { formatDate, fullName } from "@/lib/utils";
+import { formatCurrency, formatDate, fullName } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -494,6 +494,12 @@ function OffboardingDetailDialog({
               <p className="text-sm text-muted-foreground">No tasks in this checklist.</p>
             )}
 
+            <FinalSettlementSection
+              instanceId={instanceId}
+              cancelled={instance?.status === "CANCELLED"}
+              onChanged={onChanged}
+            />
+
             <div className="space-y-3 border-t pt-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium">Exit interview</p>
@@ -591,5 +597,263 @@ function OffboardingDetailDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function FinalSettlementSection({
+  instanceId,
+  cancelled,
+  onChanged,
+}: {
+  instanceId: string | null;
+  cancelled: boolean;
+  onChanged: () => Promise<unknown>;
+}) {
+  const { can } = useSession();
+  const canRead = can("payroll:read_all");
+  const canManage = can("payroll:manage");
+  const queryClient = useQueryClient();
+  const [payrollRunId, setPayrollRunId] = React.useState("");
+  const [componentId, setComponentId] = React.useState("");
+  const [kind, setKind] = React.useState("ADDITION");
+  const [amount, setAmount] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [reason, setReason] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const settlement = useQuery({
+    queryKey: ["offboarding-final-settlement", instanceId],
+    queryFn: async () => (await api.get<Record<string, any>>(`/offboarding/instances/${instanceId}/final-settlement`)).data,
+    enabled: Boolean(instanceId) && canRead,
+  });
+  const components = useQuery({
+    queryKey: ["payroll-components", "options"],
+    queryFn: async () => (await api.list<Record<string, any>>("/payroll/components", { pageSize: 100 })).data,
+    enabled: Boolean(instanceId) && canRead,
+  });
+  const data = settlement.data;
+  const eligibleRuns: Record<string, any>[] = Array.isArray(data?.eligibleRuns) ? data.eligibleRuns : [];
+  const adjustments: Record<string, any>[] = Array.isArray(data?.adjustments) ? data.adjustments : [];
+  const componentOptions: Record<string, any>[] = Array.isArray(components.data) ? components.data : [];
+  const currency = typeof data?.currency === "string" ? data.currency : "USD";
+  const firstEligibleRunId = eligibleRuns[0]?.id ? String(eligibleRuns[0].id) : "";
+
+  React.useEffect(() => {
+    if (!instanceId) return;
+    setPayrollRunId("");
+    setComponentId("");
+    setKind("ADDITION");
+    setAmount("");
+    setDescription("");
+    setReason("");
+    setError("");
+  }, [instanceId]);
+
+  React.useEffect(() => {
+    if (!payrollRunId && firstEligibleRunId) setPayrollRunId(firstEligibleRunId);
+  }, [firstEligibleRunId, payrollRunId]);
+
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["offboarding-final-settlement", instanceId] });
+    await queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
+    await queryClient.invalidateQueries({ queryKey: ["payroll-run"] });
+    await queryClient.invalidateQueries({ queryKey: ["payroll-payslips"] });
+    await onChanged();
+  };
+
+  const addAdjustment = async () => {
+    if (!instanceId) return;
+    const parsed = finalSettlementAdjustmentSchema.safeParse({
+      payrollRunId,
+      componentId: componentId || null,
+      description: description.trim(),
+      amount,
+      kind,
+      reason: reason.trim(),
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Please complete the final settlement adjustment");
+      return;
+    }
+    setError("");
+    setSaving(true);
+    try {
+      await api.post(`/offboarding/instances/${instanceId}/final-settlement`, parsed.data);
+      toast.success("Final settlement adjustment added");
+      setComponentId("");
+      setAmount("");
+      setDescription("");
+      setReason("");
+      await refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteAdjustment = async (adjustmentId: string) => {
+    if (!instanceId) return;
+    setDeletingId(adjustmentId);
+    try {
+      await api.delete(`/offboarding/instances/${instanceId}/final-settlement/adjustments/${adjustmentId}`);
+      toast.success("Final settlement adjustment removed");
+      await refresh();
+    } catch (caught) {
+      toast.error(errorMessage(caught));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (!canRead) return null;
+
+  return (
+    <div className="space-y-3 border-t pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Final settlement</p>
+        <Badge variant={adjustments.length > 0 ? "success" : "outline"}>
+          {adjustments.length} adjustment{adjustments.length === 1 ? "" : "s"}
+        </Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Final-settlement payroll adjustments are linked to this offboarding and included when the selected payroll run is calculated.
+      </p>
+      {settlement.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading final settlement…</p>
+      ) : settlement.isError ? (
+        <ErrorState message={errorMessage(settlement.error)} onRetry={() => settlement.refetch()} />
+      ) : (
+        <>
+          {adjustments.length > 0 ? (
+            <div className="space-y-2">
+              {adjustments.map((adjustment) => {
+                const period = adjustment.run?.period;
+                const runLabel = adjustment.run
+                  ? `${adjustment.run.name}${period ? ` · ${period.year}-${String(period.month).padStart(2, "0")}` : ""}`
+                  : "Payroll run unavailable";
+                return (
+                  <div key={adjustment.id} className="flex items-start justify-between gap-3 rounded-md border p-3">
+                    <div className="min-w-0 space-y-1 text-sm">
+                      <p className="font-medium">{adjustment.description}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {runLabel} · {String(adjustment.kind).replace(/_/g, " ")}
+                        {adjustment.component ? ` · ${adjustment.component.name} (${adjustment.component.code})` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Reason: {adjustment.reason}</p>
+                      {!adjustment.editable ? <Badge variant="outline">Run locked</Badge> : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <p className="font-medium">{formatCurrency(adjustment.amount, currency)}</p>
+                      {canManage && adjustment.editable ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Delete final settlement adjustment"
+                          disabled={deletingId === adjustment.id}
+                          onClick={() => void deleteAdjustment(adjustment.id)}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No final settlement adjustments yet.</p>
+          )}
+          {cancelled ? (
+            <p className="text-sm text-muted-foreground">Cancelled offboarding records are read-only for final settlement.</p>
+          ) : canManage ? (
+            eligibleRuns.length > 0 ? (
+              <div className="space-y-3 rounded-md border bg-muted/20 p-3">
+                <p className="text-sm font-medium">Add final settlement adjustment</p>
+                <p className="text-xs text-muted-foreground">
+                  Adding or removing an adjustment clears calculated totals for the selected run and returns it to Draft.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="final-settlement-run" className="mb-1 block text-sm font-medium">Payroll run</label>
+                    <Select id="final-settlement-run" value={payrollRunId} onChange={(event) => setPayrollRunId(event.target.value)}>
+                      {eligibleRuns.map((run) => (
+                        <option key={run.id} value={run.id}>
+                          {run.name}
+                          {run.period ? ` · ${run.period.year}-${String(run.period.month).padStart(2, "0")}` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label htmlFor="final-settlement-component" className="mb-1 block text-sm font-medium">Salary component (optional)</label>
+                    <Select id="final-settlement-component" value={componentId} onChange={(event) => setComponentId(event.target.value)}>
+                      <option value="">No component</option>
+                      {componentOptions.map((component) => (
+                        <option key={component.id} value={component.id}>
+                          {component.name} ({component.code})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label htmlFor="final-settlement-kind" className="mb-1 block text-sm font-medium">Kind</label>
+                    <Select id="final-settlement-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
+                      <option value="ADDITION">Addition</option>
+                      <option value="DEDUCTION">Deduction</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <label htmlFor="final-settlement-amount" className="mb-1 block text-sm font-medium">Amount</label>
+                    <Input
+                      id="final-settlement-amount"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={amount}
+                      onChange={(event) => setAmount(event.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="final-settlement-description" className="mb-1 block text-sm font-medium">Description</label>
+                  <Input
+                    id="final-settlement-description"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="e.g. Final leave payout"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="final-settlement-reason" className="mb-1 block text-sm font-medium">Reason</label>
+                  <Textarea
+                    id="final-settlement-reason"
+                    rows={2}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="Why this final settlement adjustment is needed"
+                  />
+                </div>
+                {error ? <p className="text-sm text-destructive">{error}</p> : null}
+                <div className="flex justify-end">
+                  <Button onClick={() => void addAdjustment()} disabled={saving}>
+                    <Plus className="h-4 w-4" />
+                    {saving ? "Adding…" : "Add adjustment"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No eligible editable payroll run is available. Create an open payroll period and draft run covering this employee&apos;s final working period in Payroll.
+              </p>
+            )
+          ) : (
+            <p className="text-sm text-muted-foreground">You have read-only access to final settlement adjustments.</p>
+          )}
+        </>
+      )}
+    </div>
   );
 }

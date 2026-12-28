@@ -59,7 +59,7 @@ interface PayrollRulesPatch {
 }
 
 const CALCULABLE_RUN_STATUSES: readonly string[] = ["DRAFT", "CALCULATED", "FAILED"];
-const EDITABLE_ADJUSTMENT_RUN_STATUSES: readonly string[] = ["DRAFT", "CALCULATED", "FAILED"];
+export const EDITABLE_ADJUSTMENT_RUN_STATUSES: readonly string[] = ["DRAFT", "CALCULATED", "FAILED"];
 const ACTIVE_RUN_STATUSES: readonly string[] = ["DRAFT", "CALCULATING", "CALCULATED", "PENDING_APPROVAL", "APPROVED"];
 const COMPONENT_TYPE_SET = new Set(["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION"]);
 
@@ -73,7 +73,7 @@ function num(value: Prisma.Decimal | number | string | null | undefined): number
   return Number(value.toString());
 }
 
-function moneyString(value: Prisma.Decimal | string | number): string {
+export function moneyString(value: Prisma.Decimal | string | number): string {
   return dec(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
 }
 
@@ -1637,80 +1637,106 @@ export class PayrollService {
   }
 
   async createAdjustment(user: AuthUser, runId: string, input: PayrollAdjustmentDto) {
-    return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const run = await tx.payrollRun.findUnique({ where: { id: runId } });
-      if (!run || run.tenantId !== user.tenantId) throw notFound("PAYROLL_RUN_NOT_FOUND", "Payroll run not found");
-      if (!EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)) {
-        throw conflict("PAYROLL_RUN_LOCKED", "Adjustments can only be added before a payroll run is submitted for approval");
-      }
-      const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
-      if (!employee || employee.tenantId !== user.tenantId || employee.deletedAt) {
-        throw badRequest("INVALID_EMPLOYEE", "Employee not found");
-      }
-      if (input.componentId) {
-        const component = await tx.salaryComponent.findUnique({ where: { id: input.componentId } });
-        if (!component || component.tenantId !== user.tenantId) throw badRequest("INVALID_COMPONENT", "Salary component not found");
-      }
-      if (dec(input.amount).lte(0)) throw badRequest("INVALID_AMOUNT", "Adjustment amount must be greater than zero");
-      const adjustment = await tx.payrollAdjustment.create({
-        data: {
-          tenantId: user.tenantId,
-          payrollRunId: runId,
-          employeeId: input.employeeId,
-          componentId: input.componentId ?? null,
-          description: input.description,
-          amount: moneyString(input.amount),
-          kind: input.kind,
-          reason: input.reason,
-          createdByUserId: user.userId,
-        },
-      });
-      await this.resetCalculatedRun(tx, user.tenantId, run);
-      await this.audit.record(tx, {
+    return this.tenantPrisma.run(user.tenantId, (tx) => this.createAdjustmentInTransaction(tx, user, runId, input));
+  }
+
+  async createAdjustmentInTransaction(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    runId: string,
+    input: PayrollAdjustmentDto,
+    options: { offboardingId?: string | null } = {},
+  ) {
+    const run = await tx.payrollRun.findUnique({ where: { id: runId } });
+    if (!run || run.tenantId !== user.tenantId) throw notFound("PAYROLL_RUN_NOT_FOUND", "Payroll run not found");
+    if (!EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)) {
+      throw conflict("PAYROLL_RUN_LOCKED", "Adjustments can only be added before a payroll run is submitted for approval");
+    }
+    const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
+    if (!employee || employee.tenantId !== user.tenantId || employee.deletedAt) {
+      throw badRequest("INVALID_EMPLOYEE", "Employee not found");
+    }
+    if (input.componentId) {
+      const component = await tx.salaryComponent.findUnique({ where: { id: input.componentId } });
+      if (!component || component.tenantId !== user.tenantId) throw badRequest("INVALID_COMPONENT", "Salary component not found");
+    }
+    if (dec(input.amount).lte(0)) throw badRequest("INVALID_AMOUNT", "Adjustment amount must be greater than zero");
+    const adjustment = await tx.payrollAdjustment.create({
+      data: {
         tenantId: user.tenantId,
-        action: "payroll_adjustment.created",
-        entityType: "PayrollAdjustment",
-        entityId: adjustment.id,
-        after: {
-          payrollRunId: runId,
-          employeeId: adjustment.employeeId,
-          kind: adjustment.kind,
-          amount: adjustment.amount.toString(),
-          description: adjustment.description,
-        },
-      });
-      return adjustment;
+        payrollRunId: runId,
+        employeeId: input.employeeId,
+        componentId: input.componentId ?? null,
+        offboardingId: options.offboardingId ?? null,
+        description: input.description,
+        amount: moneyString(input.amount),
+        kind: input.kind,
+        reason: input.reason,
+        createdByUserId: user.userId,
+      },
     });
+    await this.resetCalculatedRun(tx, user.tenantId, run);
+    await this.audit.record(tx, {
+      tenantId: user.tenantId,
+      action: "payroll_adjustment.created",
+      entityType: "PayrollAdjustment",
+      entityId: adjustment.id,
+      after: {
+        payrollRunId: runId,
+        employeeId: adjustment.employeeId,
+        offboardingId: adjustment.offboardingId,
+        kind: adjustment.kind,
+        amount: adjustment.amount.toString(),
+        description: adjustment.description,
+      },
+      metadata: options.offboardingId ? { offboardingId: options.offboardingId } : undefined,
+    });
+    return adjustment;
   }
 
   async deleteAdjustment(user: AuthUser, runId: string, adjustmentId: string) {
-    return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const run = await tx.payrollRun.findUnique({ where: { id: runId } });
-      if (!run || run.tenantId !== user.tenantId) throw notFound("PAYROLL_RUN_NOT_FOUND", "Payroll run not found");
-      if (!EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)) {
-        throw conflict("PAYROLL_RUN_LOCKED", "Adjustments can only be removed before a payroll run is submitted for approval");
-      }
-      const adjustment = await tx.payrollAdjustment.findUnique({ where: { id: adjustmentId } });
-      if (!adjustment || adjustment.tenantId !== user.tenantId || adjustment.payrollRunId !== runId) {
-        throw notFound("PAYROLL_ADJUSTMENT_NOT_FOUND", "Payroll adjustment not found");
-      }
-      await tx.payrollAdjustment.delete({ where: { id: adjustmentId } });
-      await this.resetCalculatedRun(tx, user.tenantId, run);
-      await this.audit.record(tx, {
-        tenantId: user.tenantId,
-        action: "payroll_adjustment.deleted",
-        entityType: "PayrollAdjustment",
-        entityId: adjustmentId,
-        before: {
-          payrollRunId: runId,
-          employeeId: adjustment.employeeId,
-          kind: adjustment.kind,
-          amount: adjustment.amount.toString(),
-          description: adjustment.description,
-        },
-      });
-      return { deleted: true };
+    return this.tenantPrisma.run(user.tenantId, (tx) => this.deleteAdjustmentInTransaction(tx, user, runId, adjustmentId));
+  }
+
+  async deleteAdjustmentInTransaction(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    runId: string,
+    adjustmentId: string,
+    options: { offboardingId?: string } = {},
+  ) {
+    const run = await tx.payrollRun.findUnique({ where: { id: runId } });
+    if (!run || run.tenantId !== user.tenantId) throw notFound("PAYROLL_RUN_NOT_FOUND", "Payroll run not found");
+    if (!EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)) {
+      throw conflict("PAYROLL_RUN_LOCKED", "Adjustments can only be removed before a payroll run is submitted for approval");
+    }
+    const adjustment = await tx.payrollAdjustment.findUnique({ where: { id: adjustmentId } });
+    if (
+      !adjustment ||
+      adjustment.tenantId !== user.tenantId ||
+      adjustment.payrollRunId !== runId ||
+      (options.offboardingId !== undefined && adjustment.offboardingId !== options.offboardingId)
+    ) {
+      throw notFound("PAYROLL_ADJUSTMENT_NOT_FOUND", "Payroll adjustment not found");
+    }
+    await tx.payrollAdjustment.delete({ where: { id: adjustmentId } });
+    await this.resetCalculatedRun(tx, user.tenantId, run);
+    await this.audit.record(tx, {
+      tenantId: user.tenantId,
+      action: "payroll_adjustment.deleted",
+      entityType: "PayrollAdjustment",
+      entityId: adjustmentId,
+      before: {
+        payrollRunId: runId,
+        employeeId: adjustment.employeeId,
+        offboardingId: adjustment.offboardingId,
+        kind: adjustment.kind,
+        amount: adjustment.amount.toString(),
+        description: adjustment.description,
+      },
+      metadata: adjustment.offboardingId ? { offboardingId: adjustment.offboardingId } : undefined,
     });
+    return { deleted: true };
   }
 
   private async payslipScope(user: AuthUser): Promise<string[] | null> {

@@ -5,6 +5,7 @@ import { AuditService } from "../../common/audit.service";
 import type { AuthUser } from "../../common/decorators";
 import type {
   CreateOffboardingDto,
+  FinalSettlementAdjustmentDto,
   OffboardingTaskUpdateDto,
   RecordExitInterviewDto,
   TalentListQueryDto,
@@ -14,6 +15,7 @@ import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { parseDateOnly } from "../../common/utils";
+import { EDITABLE_ADJUSTMENT_RUN_STATUSES, moneyString, PayrollService } from "../payroll/payroll.service";
 
 const EMPLOYEE_SUMMARY_SELECT = {
   id: true,
@@ -49,6 +51,46 @@ function exitInterviewAuditSummary(interview: { interviewDate: Date; responses: 
   };
 }
 
+type PeriodEligibility =
+  | { eligible: true }
+  | { eligible: false; code: string; message: string };
+
+function evaluateEmployeePeriodEligibility(
+  employee: { hireDate: Date; terminationDate: Date | null; deletedAt: Date | null } | null,
+  period: { status: string; startDate: Date; endDate: Date } | null,
+  hasActiveAssignment: boolean,
+): PeriodEligibility {
+  if (!period) return { eligible: false, code: "INVALID_PERIOD", message: "Payroll period not found" };
+  if (period.status !== "OPEN") {
+    return { eligible: false, code: "PAYROLL_PERIOD_CLOSED", message: "Payroll period is closed" };
+  }
+  if (!employee || employee.deletedAt) {
+    return { eligible: false, code: "INVALID_EMPLOYEE", message: "Employee not found" };
+  }
+  if (employee.hireDate > period.endDate) {
+    return {
+      eligible: false,
+      code: "EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN",
+      message: "Employee was not hired by the end of the payroll period",
+    };
+  }
+  if (employee.terminationDate && employee.terminationDate < period.startDate) {
+    return {
+      eligible: false,
+      code: "EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN",
+      message: "Employee was terminated before the start of the payroll period",
+    };
+  }
+  if (!hasActiveAssignment) {
+    return {
+      eligible: false,
+      code: "EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN",
+      message: "Employee has no active salary assignment covering the payroll period",
+    };
+  }
+  return { eligible: true };
+}
+
 @Injectable()
 export class OffboardingService {
   constructor(
@@ -56,6 +98,7 @@ export class OffboardingService {
     private readonly audit: AuditService,
     private readonly access: AccessService,
     private readonly outbox: OutboxService,
+    private readonly payroll: PayrollService,
   ) {}
 
   private async resolveEmployeeFilter(
@@ -326,6 +369,227 @@ export class OffboardingService {
           progressPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
         },
       };
+    });
+  }
+
+  private async resolveFinalSettlementInstance(
+    tx: Prisma.TransactionClient,
+    user: AuthUser,
+    instanceId: string,
+  ) {
+    const instance = await tx.offboardingInstance.findUnique({ where: { id: instanceId } });
+    if (!instance || instance.tenantId !== user.tenantId) {
+      throw notFound("OFFBOARDING_NOT_FOUND", "Offboarding instance not found");
+    }
+    await this.access.assertVisible(tx, user, instance.employeeId);
+    return instance;
+  }
+
+  private async finalSettlementPayload(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    instance: { id: string; employeeId: string },
+  ) {
+    const [employee, adjustments, editableRuns, settings] = await Promise.all([
+      tx.employee.findUnique({ where: { id: instance.employeeId } }),
+      tx.payrollAdjustment.findMany({
+        where: { tenantId, offboardingId: instance.id },
+        orderBy: { createdAt: "asc" },
+      }),
+      tx.payrollRun.findMany({
+        where: { tenantId, status: { in: [...EDITABLE_ADJUSTMENT_RUN_STATUSES] as never[] } },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      tx.tenantSettings.findUnique({ where: { tenantId } }),
+    ]);
+    const runIds = [...new Set([...adjustments.map((item) => item.payrollRunId), ...editableRuns.map((item) => item.id)])];
+    const runs = runIds.length ? await tx.payrollRun.findMany({ where: { tenantId, id: { in: runIds } } }) : [];
+    const periodIds = [...new Set(runs.map((item) => item.periodId))];
+    const periods = periodIds.length
+      ? await tx.payrollPeriod.findMany({ where: { tenantId, id: { in: periodIds } } })
+      : [];
+    const componentIds = [
+      ...new Set(adjustments.map((item) => item.componentId).filter((value): value is string => Boolean(value))),
+    ];
+    const components = componentIds.length
+      ? await tx.salaryComponent.findMany({
+          where: { tenantId, id: { in: componentIds } },
+          select: { id: true, name: true, code: true, type: true },
+        })
+      : [];
+    const periodById = new Map(periods.map((item) => [item.id, item]));
+    const runById = new Map(runs.map((item) => [item.id, item]));
+    const componentById = new Map(components.map((item) => [item.id, item]));
+    const validPeriods = editableRuns
+      .map((run) => periodById.get(run.periodId))
+      .filter((period): period is NonNullable<typeof period> => Boolean(period));
+    let assignments: Awaited<ReturnType<typeof tx.employeeSalaryAssignment.findMany>> = [];
+    if (employee && !employee.deletedAt && validPeriods.length > 0) {
+      const minStart = new Date(Math.min(...validPeriods.map((period) => period.startDate.getTime())));
+      const maxEnd = new Date(Math.max(...validPeriods.map((period) => period.endDate.getTime())));
+      assignments = await tx.employeeSalaryAssignment.findMany({
+        where: {
+          tenantId,
+          employeeId: instance.employeeId,
+          status: "ACTIVE",
+          effectiveFrom: { lte: maxEnd },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: minStart } }],
+        },
+        orderBy: [{ effectiveFrom: "desc" }],
+      });
+    }
+    const eligibleRuns = editableRuns
+      .filter((run) => {
+        const period = periodById.get(run.periodId) ?? null;
+        const hasActiveAssignment =
+          period !== null &&
+          assignments.some(
+            (assignment) =>
+              assignment.effectiveFrom <= period.endDate && (!assignment.effectiveTo || assignment.effectiveTo >= period.startDate),
+          );
+        return evaluateEmployeePeriodEligibility(
+          employee && employee.tenantId === tenantId ? employee : null,
+          period && period.tenantId === tenantId ? period : null,
+          hasActiveAssignment,
+        ).eligible;
+      })
+      .map((run) => {
+        const period = periodById.get(run.periodId) ?? null;
+        return {
+          id: run.id,
+          name: run.name,
+          status: run.status,
+          period: period
+            ? {
+                id: period.id,
+                year: period.year,
+                month: period.month,
+                startDate: period.startDate,
+                endDate: period.endDate,
+                payDate: period.payDate,
+                status: period.status,
+              }
+            : null,
+        };
+      });
+    const features = (settings?.features ?? {}) as Record<string, unknown>;
+    const rawRules = features.payrollRules;
+    const rawCurrency =
+      rawRules && typeof rawRules === "object" && typeof (rawRules as Record<string, unknown>).currency === "string"
+        ? ((rawRules as Record<string, unknown>).currency as string)
+        : "USD";
+    return {
+      offboardingId: instance.id,
+      employeeId: instance.employeeId,
+      currency: rawCurrency.toUpperCase(),
+      eligibleRuns,
+      adjustments: adjustments.map((adjustment) => {
+        const run = runById.get(adjustment.payrollRunId) ?? null;
+        const period = run ? periodById.get(run.periodId) ?? null : null;
+        return {
+          ...adjustment,
+          amount: moneyString(adjustment.amount),
+          component: adjustment.componentId ? componentById.get(adjustment.componentId) ?? null : null,
+          run: run
+            ? {
+                id: run.id,
+                name: run.name,
+                status: run.status,
+                period: period
+                  ? {
+                      id: period.id,
+                      year: period.year,
+                      month: period.month,
+                      startDate: period.startDate,
+                      endDate: period.endDate,
+                      payDate: period.payDate,
+                      status: period.status,
+                    }
+                  : null,
+              }
+            : null,
+          editable: Boolean(run && EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)),
+        };
+      }),
+    };
+  }
+
+  async getFinalSettlement(user: AuthUser, instanceId: string) {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const instance = await this.resolveFinalSettlementInstance(tx, user, instanceId);
+      return this.finalSettlementPayload(tx, user.tenantId, instance);
+    });
+  }
+
+  async createFinalSettlementAdjustment(
+    user: AuthUser,
+    instanceId: string,
+    input: FinalSettlementAdjustmentDto,
+  ) {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const instance = await this.resolveFinalSettlementInstance(tx, user, instanceId);
+      if (instance.status === "CANCELLED") {
+        throw conflict("OFFBOARDING_CANCELLED", "Cancelled offboarding cannot receive final settlement adjustments");
+      }
+      const run = await tx.payrollRun.findUnique({ where: { id: input.payrollRunId } });
+      if (!run || run.tenantId !== user.tenantId) throw notFound("PAYROLL_RUN_NOT_FOUND", "Payroll run not found");
+      if (!EDITABLE_ADJUSTMENT_RUN_STATUSES.includes(run.status)) {
+        throw conflict("PAYROLL_RUN_LOCKED", "Adjustments can only be added before a payroll run is submitted for approval");
+      }
+      const period = await tx.payrollPeriod.findUnique({ where: { id: run.periodId } });
+      const validPeriod = period && period.tenantId === user.tenantId ? period : null;
+      const employee = await tx.employee.findUnique({ where: { id: instance.employeeId } });
+      const validEmployee = employee && employee.tenantId === user.tenantId ? employee : null;
+      const assignment =
+        validPeriod && validEmployee
+          ? await tx.employeeSalaryAssignment.findFirst({
+              where: {
+                tenantId: user.tenantId,
+                employeeId: instance.employeeId,
+                status: "ACTIVE",
+                effectiveFrom: { lte: validPeriod.endDate },
+                OR: [{ effectiveTo: null }, { effectiveTo: { gte: validPeriod.startDate } }],
+              },
+              orderBy: [{ effectiveFrom: "desc" }],
+            })
+          : null;
+      const eligibility = evaluateEmployeePeriodEligibility(validEmployee, validPeriod, Boolean(assignment));
+      if (!eligibility.eligible) {
+        if (eligibility.code === "INVALID_PERIOD" || eligibility.code === "INVALID_EMPLOYEE") {
+          throw badRequest(eligibility.code, eligibility.message);
+        }
+        throw conflict(eligibility.code, eligibility.message);
+      }
+      await this.payroll.createAdjustmentInTransaction(
+        tx,
+        user,
+        run.id,
+        { ...input, employeeId: instance.employeeId },
+        { offboardingId: instance.id },
+      );
+      return this.finalSettlementPayload(tx, user.tenantId, instance);
+    });
+  }
+
+  async deleteFinalSettlementAdjustment(user: AuthUser, instanceId: string, adjustmentId: string) {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const instance = await this.resolveFinalSettlementInstance(tx, user, instanceId);
+      if (instance.status === "CANCELLED") {
+        throw conflict("OFFBOARDING_CANCELLED", "Cancelled offboarding cannot change final settlement adjustments");
+      }
+      const adjustment = await tx.payrollAdjustment.findUnique({ where: { id: adjustmentId } });
+      if (!adjustment || adjustment.tenantId !== user.tenantId || adjustment.offboardingId !== instance.id) {
+        throw notFound("PAYROLL_ADJUSTMENT_NOT_FOUND", "Payroll adjustment not found");
+      }
+      await this.payroll.deleteAdjustmentInTransaction(
+        tx,
+        user,
+        adjustment.payrollRunId,
+        adjustmentId,
+        { offboardingId: instance.id },
+      );
+      return this.finalSettlementPayload(tx, user.tenantId, instance);
     });
   }
 

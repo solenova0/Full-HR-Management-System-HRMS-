@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser, RequirePermissions, type AuthUser } from "../../common/decorators";
 import {
   CreateOffboardingDto,
+  FinalSettlementAdjustmentDto,
   OffboardingTaskUpdateDto,
   RecordExitInterviewDto,
   TalentListQueryDto,
@@ -54,5 +55,34 @@ export class OffboardingController {
     @Body() body: RecordExitInterviewDto,
   ) {
     return { data: await this.offboarding.recordExitInterview(user, id, body) };
+  }
+
+  @RequirePermissions("payroll:read_all")
+  @Get("instances/:id/final-settlement")
+  @ApiOperation({ summary: "Get offboarding final settlement payroll adjustments and eligible runs" })
+  async getFinalSettlement(@CurrentUser() user: AuthUser, @Param("id", new ParseUUIDPipe()) id: string) {
+    return { data: await this.offboarding.getFinalSettlement(user, id) };
+  }
+
+  @RequirePermissions("payroll:manage")
+  @Post("instances/:id/final-settlement")
+  @ApiOperation({ summary: "Add a final settlement payroll adjustment to an offboarding instance" })
+  async createFinalSettlementAdjustment(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: FinalSettlementAdjustmentDto,
+  ) {
+    return { data: await this.offboarding.createFinalSettlementAdjustment(user, id, body) };
+  }
+
+  @RequirePermissions("payroll:manage")
+  @Delete("instances/:id/final-settlement/adjustments/:adjustmentId")
+  @ApiOperation({ summary: "Remove a final settlement payroll adjustment from an offboarding instance" })
+  async deleteFinalSettlementAdjustment(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Param("adjustmentId", new ParseUUIDPipe()) adjustmentId: string,
+  ) {
+    return { data: await this.offboarding.deleteFinalSettlementAdjustment(user, id, adjustmentId) };
   }
 }

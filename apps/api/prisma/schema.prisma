@@ -1214,6 +1214,7 @@ model PayrollAdjustment {
   payrollRunId    String         @db.Uuid
   employeeId      String         @db.Uuid
   componentId     String?        @db.Uuid
+  offboardingId   String?        @db.Uuid
   description     String
   amount          Decimal        @db.Decimal(16, 2)
   kind            AdjustmentKind
@@ -1222,6 +1223,7 @@ model PayrollAdjustment {
   createdAt       DateTime       @default(now())
 
   @@index([tenantId, payrollRunId])
+  @@index([tenantId, offboardingId])
   @@map("payroll_adjustments")
 }
 

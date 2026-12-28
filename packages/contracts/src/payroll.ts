@@ -66,6 +66,9 @@ export const payrollAdjustmentSchema = z.object({
   kind: z.enum(["ADDITION", "DEDUCTION"]),
   reason: z.string().trim().min(2).max(1000),
 });
+export const finalSettlementAdjustmentSchema = payrollAdjustmentSchema
+  .omit({ employeeId: true })
+  .extend({ payrollRunId: idSchema });
 export const payrollListQuerySchema = paginationQuerySchema.extend({
   employeeId: idSchema.optional(),
   status: z.string().optional(),

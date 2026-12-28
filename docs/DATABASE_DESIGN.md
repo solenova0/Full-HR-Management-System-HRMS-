@@ -706,12 +706,16 @@ Lines are immutable once the run is finalized.
 
 ### `payroll_adjustments`
 
-Columns: `id`, `tenant_id`, `period_id`, `employee_id`, `component_id`
-nullable, `adjustment_type` (`EARNING`, `DEDUCTION`), `amount` numeric(19,4)
-positive, `reason` text not null, `status` (`PENDING`, `APPROVED`, `REJECTED`,
-`APPLIED`), `requested_by`, `approved_by`, `approved_at`, `applied_run_id`
-nullable, `created_at`, `updated_at`.
-Composite FKs; index `(tenant_id, period_id, employee_id, status)`.
+Columns: `id`, `tenant_id`, `payroll_run_id`, `employee_id`, `component_id`
+nullable, `offboarding_id` nullable, `description`, `amount` numeric(16,2),
+`kind` (`ADDITION`, `DEDUCTION`), `reason`, `created_by_user_id`, `created_at`.
+Composite FKs to `payroll_runs` (run delete cascade), `employees`,
+`salary_components`, and `offboarding_instances`; index `(tenant_id,
+payroll_run_id)` and `(tenant_id, offboarding_id)`. Migration
+`20261228010000_final_settlement_adjustments` adds `offboardingId` and the
+composite offboarding FK with `ON DELETE SET NULL (offboardingId)`, preserving
+adjustment history while detaching it if the offboarding instance is deleted.
+Forced tenant RLS and `hrms_app` grants apply.
 
 ### `payslips`
 

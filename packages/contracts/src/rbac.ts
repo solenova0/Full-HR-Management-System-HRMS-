@@ -137,6 +137,7 @@ export const rolePermissionMap: Record<SystemRoleSlug, PermissionId[]> = {
     "document:read",
     "attendance:read_all",
     "leave:read_all",
+    "onboarding:read",
     "payroll:read_self",
     "payroll:read_all",
     "payroll:manage",

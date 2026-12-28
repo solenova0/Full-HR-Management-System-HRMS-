@@ -326,3 +326,81 @@ CSP/security headers. No Prisma schema migration was required.
 - Implement OFF-003 final settlement/payroll adjustment integration.
 - Continue remaining traceability gaps (KI-003 malware scanning, KI-005
   MFA/email-verification/account lockout, KI-002 backup verification automation).
+
+---
+
+## 2026-12-28 — OFF-003 Final Settlement Payroll Adjustments
+
+**State:** Implemented and verified locally; uncommitted pending review.
+
+### Actions
+
+- Added migration `20261228010000_final_settlement_adjustments` extending
+  `payroll_adjustments` with nullable `offboardingId`, composite index
+  `(tenantId, offboardingId)`, and composite FK to
+  `offboarding_instances(tenantId, id)` with `ON DELETE SET NULL (offboardingId)`.
+- Added contracts/DTO support for linked final-settlement adjustments
+  (`finalSettlementAdjustmentSchema`, `FinalSettlementAdjustmentDto`) and
+  granted `payroll_officer` the `onboarding:read` permission so payroll staff
+  can open offboarding records without granting HR payroll access.
+- Refactored `PayrollService` with transaction-aware
+  `createAdjustmentInTransaction` / `deleteAdjustmentInTransaction` helpers:
+  - persist optional `offboardingId`, reset `CALCULATED`/`FAILED` runs to
+    `DRAFT`, and include `offboardingId` in audit before/after and metadata;
+  - keep existing run adjustment routes as wrappers over the helpers.
+- Extended `OffboardingService`/`OffboardingController` with:
+  - `GET /offboarding/instances/:id/final-settlement` (`payroll:read_all`);
+  - `POST /offboarding/instances/:id/final-settlement` (`payroll:manage`);
+  - `DELETE /offboarding/instances/:id/final-settlement/adjustments/:adjustmentId`
+    (`payroll:manage`);
+  - eligibility checks for open periods, editable runs, employment dates, and
+    active salary assignments; guards for cancelled offboarding, locked runs,
+    missing/mismatched records, and tenant visibility.
+- Added offboarding UI `FinalSettlementSection` (read/add/delete permissions,
+  eligible-run selector, component lookup, calculated-run reset warning) and a
+  `Final settlement` badge on linked payroll run detail adjustments.
+- Added unit tests (`payroll.service.spec.ts`, expanded
+  `offboarding.service.spec.ts`) and Playwright coverage for adding/deleting a
+  linked final-settlement adjustment.
+- Updated API docs, database design, architecture, traceability (OFF-003 →
+  `TESTED`, PAY-016 evidence), known issues (KI-004 counts, KI-010 narrowed),
+  testing evidence, and README status.
+
+### Decisions
+
+- Keep statutory formulas (leave encashment, gratuity, etc.) out of scope until
+  the authoritative SRS is available (KI-001/KI-010); final settlement records
+  manual, auditable payroll adjustments linked to offboarding.
+- Keep cross-module access through `PayrollModule` transactional helpers rather
+  than direct offboarding writes to payroll tables.
+- Reset calculated/failed runs to draft when linked adjustments change so stale
+  totals cannot be submitted or finalized.
+- Preserve payroll adjustment history with `ON DELETE SET NULL (offboardingId)`
+  if an offboarding instance is removed.
+- Do not tighten the offboarding task-update route guard: employee self-service
+  relies on `onboarding:read`, and the service already blocks non-manage,
+  non-owner updates.
+
+### Findings
+
+- Fresh migration deploy on scratch DB `hrms_off003_scratch` applied all three
+  migrations; confirmed nullable `offboardingId`, composite index, and FK
+  `ON DELETE SET NULL ("offboardingId")`; scratch DB dropped.
+- Local verification on 2026-12-28: `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, `pnpm test` API 10 suites/53 tests + web 4 files/15 tests
+  (68 total), `pnpm test:e2e` 6/6 passed.
+- Live API checks on seeded demo: payroll officer has `onboarding:read` and
+  settlement access; HR GET → `403 MISSING_PERMISSION`; created linked
+  `321.45` addition (`201`) and calculated run included it (`totalGross
+  648321.45`); delete reset run to `DRAFT` with zero totals; create/delete audit
+  rows include `offboardingId`; FK deletion probe set `offboardingId` NULL while
+  preserving tenant; `hrms_app` saw own-tenant row `1` and cross-tenant `0`.
+- Local QA artifacts: E2E/live checks left the seeded demo offboarding record
+  intact, with a local `2099-12` payroll period and draft `E2E Final Settlement
+  2099-12` run; adjustment rows were cleaned up.
+
+### Next
+
+- Review/commit the OFF-003 changes and push after verification; check GitHub CI.
+- Continue remaining traceability gaps (KI-003 malware scanning, KI-005
+  MFA/email-verification/account lockout, KI-002 backup verification automation).

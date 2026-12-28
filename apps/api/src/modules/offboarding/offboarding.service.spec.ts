@@ -75,13 +75,18 @@ function makeHarness(options: {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const access = { assertVisible: jest.fn().mockResolvedValue(undefined) };
   const outbox = { emit: jest.fn().mockResolvedValue(undefined) };
+  const payroll = {
+    createAdjustmentInTransaction: jest.fn().mockResolvedValue({}),
+    deleteAdjustmentInTransaction: jest.fn().mockResolvedValue({ deleted: true }),
+  };
   const service = new OffboardingService(
     tenantPrisma as never,
     audit as never,
     access as never,
     outbox as never,
+    payroll as never,
   );
-  return { service, tx, tenantPrisma, audit, access };
+  return { service, tx, tenantPrisma, audit, access, payroll };
 }
 
 async function expectHttpError(promise: Promise<unknown>, status: number, code: string): Promise<void> {
@@ -201,6 +206,7 @@ describe("OffboardingService exit interviews", () => {
       audit as never,
       { assertVisible: jest.fn() } as never,
       outbox as never,
+      { createAdjustmentInTransaction: jest.fn(), deleteAdjustmentInTransaction: jest.fn() } as never,
     );
 
     const result = await service.updateTask(user, instance.id, taskId, { status: "COMPLETED" });
@@ -217,6 +223,266 @@ describe("OffboardingService exit interviews", () => {
     expect(outbox.emit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ eventType: "offboarding.completed", aggregateId: instance.id }),
+    );
+  });
+});
+
+describe("OffboardingService final settlement", () => {
+  const openPeriod = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    tenantId: user.tenantId,
+    year: 2026,
+    month: 12,
+    startDate: new Date("2026-12-01T00:00:00.000Z"),
+    endDate: new Date("2026-12-31T00:00:00.000Z"),
+    payDate: new Date("2026-12-31T00:00:00.000Z"),
+    status: "OPEN",
+  };
+  const closedPeriod = {
+    ...openPeriod,
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    month: 11,
+    startDate: new Date("2026-11-01T00:00:00.000Z"),
+    endDate: new Date("2026-11-30T00:00:00.000Z"),
+    payDate: new Date("2026-11-30T00:00:00.000Z"),
+    status: "CLOSED",
+  };
+  const draftRun = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    tenantId: user.tenantId,
+    periodId: openPeriod.id,
+    name: "December 2026",
+    status: "DRAFT",
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+  };
+  const closedPeriodRun = {
+    ...draftRun,
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    periodId: closedPeriod.id,
+    name: "November 2026",
+  };
+  const lockedRun = {
+    ...draftRun,
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    name: "October 2026",
+    status: "FINALIZED",
+  };
+  const settlementEmployee = {
+    ...employee,
+    tenantId: user.tenantId,
+    deletedAt: null,
+  };
+  const assignment = {
+    id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    tenantId: user.tenantId,
+    employeeId: instance.employeeId,
+    status: "ACTIVE",
+    effectiveFrom: new Date("2024-01-01T00:00:00.000Z"),
+    effectiveTo: null,
+  };
+  const component = {
+    id: "12121212-1212-4121-8121-121212121212",
+    name: "Final Pay",
+    code: "FINAL",
+    type: "EARNING",
+  };
+  const editableAdjustment = {
+    id: "13131313-1313-4131-8131-131313131313",
+    tenantId: user.tenantId,
+    payrollRunId: draftRun.id,
+    employeeId: instance.employeeId,
+    componentId: component.id,
+    offboardingId: instance.id,
+    description: "Final leave payout",
+    amount: "150.50",
+    kind: "ADDITION",
+    reason: "Unused annual leave",
+    createdByUserId: user.userId,
+    createdAt: new Date("2026-12-10T00:00:00.000Z"),
+  };
+  const lockedAdjustment = {
+    ...editableAdjustment,
+    id: "14141414-1414-4141-8141-141414141414",
+    payrollRunId: lockedRun.id,
+    componentId: null,
+    description: "Final bonus",
+    amount: "200.00",
+  };
+  const input = {
+    payrollRunId: draftRun.id,
+    componentId: component.id,
+    description: "Final leave payout",
+    amount: "150.50",
+    kind: "ADDITION" as const,
+    reason: "Unused annual leave",
+  };
+
+  function makeSettlementHarness(options: {
+    instance?: typeof instance | null;
+    run?: Record<string, unknown> | null;
+    assignment?: typeof assignment | null;
+    adjustment?: Record<string, unknown> | null;
+  } = {}) {
+    const instanceRow = options.instance === undefined ? instance : options.instance;
+    const allPeriods = [openPeriod, closedPeriod];
+    const editableRuns = [draftRun, closedPeriodRun];
+    const allRuns = [draftRun, closedPeriodRun, lockedRun];
+    const runLookup = (id: string) =>
+      options.run === undefined ? allRuns.find((run) => run.id === id) ?? null : options.run;
+    const tx = {
+      offboardingInstance: { findUnique: jest.fn().mockResolvedValue(instanceRow) },
+      employee: { findUnique: jest.fn().mockResolvedValue(settlementEmployee) },
+      payrollAdjustment: {
+        findMany: jest.fn().mockResolvedValue([editableAdjustment, lockedAdjustment]),
+        findUnique: jest.fn().mockResolvedValue(options.adjustment === undefined ? editableAdjustment : options.adjustment),
+      },
+      payrollRun: {
+        findMany: jest.fn((args: { where?: { status?: unknown } }) => Promise.resolve(args.where?.status ? editableRuns : allRuns)),
+        findUnique: jest.fn((args: { where: { id: string } }) => Promise.resolve(runLookup(args.where.id))),
+      },
+      payrollPeriod: {
+        findMany: jest.fn().mockResolvedValue(allPeriods),
+        findUnique: jest.fn((args: { where: { id: string } }) => Promise.resolve(allPeriods.find((period) => period.id === args.where.id) ?? null)),
+      },
+      salaryComponent: { findMany: jest.fn().mockResolvedValue([component]) },
+      employeeSalaryAssignment: {
+        findMany: jest.fn().mockResolvedValue(options.assignment === undefined ? [assignment] : options.assignment ? [options.assignment] : []),
+        findFirst: jest.fn().mockResolvedValue(options.assignment === undefined ? assignment : options.assignment),
+      },
+      tenantSettings: {
+        findUnique: jest.fn().mockResolvedValue({ features: { payrollRules: { currency: "eur" } } }),
+      },
+    };
+    const tenantPrisma = { run: jest.fn((_tenantId: string, callback: (client: typeof tx) => unknown) => callback(tx)) };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const access = { assertVisible: jest.fn().mockResolvedValue(undefined) };
+    const outbox = { emit: jest.fn().mockResolvedValue(undefined) };
+    const payroll = {
+      createAdjustmentInTransaction: jest.fn().mockResolvedValue({ ...editableAdjustment, amount: "150.50" }),
+      deleteAdjustmentInTransaction: jest.fn().mockResolvedValue({ deleted: true }),
+    };
+    const service = new OffboardingService(
+      tenantPrisma as never,
+      audit as never,
+      access as never,
+      outbox as never,
+      payroll as never,
+    );
+    return { service, tx, tenantPrisma, audit, access, payroll };
+  }
+
+  it("returns linked adjustments and only eligible editable payroll runs", async () => {
+    const { service, tx, access } = makeSettlementHarness();
+    const result = await service.getFinalSettlement(user, instance.id);
+
+    expect(access.assertVisible).toHaveBeenCalledWith(tx, user, instance.employeeId);
+    expect(result).toMatchObject({
+      offboardingId: instance.id,
+      employeeId: instance.employeeId,
+      currency: "EUR",
+    });
+    expect(result.eligibleRuns).toHaveLength(1);
+    expect(result.eligibleRuns[0]).toMatchObject({
+      id: draftRun.id,
+      name: draftRun.name,
+      status: "DRAFT",
+      period: { id: openPeriod.id, year: 2026, month: 12, status: "OPEN" },
+    });
+    expect(result.adjustments).toHaveLength(2);
+    expect(result.adjustments[0]).toMatchObject({
+      id: editableAdjustment.id,
+      amount: "150.50",
+      offboardingId: instance.id,
+      editable: true,
+      component: { id: component.id, name: component.name, code: component.code },
+      run: { id: draftRun.id, name: draftRun.name, status: "DRAFT" },
+    });
+    expect(result.adjustments[1]).toMatchObject({
+      id: lockedAdjustment.id,
+      editable: false,
+      component: null,
+      run: { id: lockedRun.id, status: "FINALIZED" },
+    });
+  });
+
+  it("creates a linked adjustment in the existing transaction and returns the settlement", async () => {
+    const { service, tx, payroll, access } = makeSettlementHarness();
+    const result = await service.createFinalSettlementAdjustment(user, instance.id, input);
+
+    expect(access.assertVisible).toHaveBeenCalledWith(tx, user, instance.employeeId);
+    expect(payroll.createAdjustmentInTransaction).toHaveBeenCalledWith(
+      tx,
+      user,
+      draftRun.id,
+      { ...input, employeeId: instance.employeeId },
+      { offboardingId: instance.id },
+    );
+    expect(result).toMatchObject({ offboardingId: instance.id, employeeId: instance.employeeId });
+    expect(result.adjustments).toHaveLength(2);
+  });
+
+  it("rejects settlement changes on cancelled, missing, locked, or ineligible records", async () => {
+    const cancelled = makeSettlementHarness({ instance: { ...instance, status: "CANCELLED" } });
+    await expectHttpError(cancelled.service.createFinalSettlementAdjustment(user, instance.id, input), 409, "OFFBOARDING_CANCELLED");
+    expect(cancelled.payroll.createAdjustmentInTransaction).not.toHaveBeenCalled();
+
+    const missing = makeSettlementHarness({ instance: null });
+    await expectHttpError(missing.service.createFinalSettlementAdjustment(user, instance.id, input), 404, "OFFBOARDING_NOT_FOUND");
+
+    const locked = makeSettlementHarness({ run: lockedRun });
+    await expectHttpError(
+      locked.service.createFinalSettlementAdjustment(user, instance.id, { ...input, payrollRunId: lockedRun.id }),
+      409,
+      "PAYROLL_RUN_LOCKED",
+    );
+    expect(locked.payroll.createAdjustmentInTransaction).not.toHaveBeenCalled();
+
+    const closed = makeSettlementHarness({ run: closedPeriodRun });
+    await expectHttpError(
+      closed.service.createFinalSettlementAdjustment(user, instance.id, { ...input, payrollRunId: closedPeriodRun.id }),
+      409,
+      "PAYROLL_PERIOD_CLOSED",
+    );
+
+    const noAssignment = makeSettlementHarness({ assignment: null });
+    await expectHttpError(
+      noAssignment.service.createFinalSettlementAdjustment(user, instance.id, input),
+      409,
+      "EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN",
+    );
+    expect(noAssignment.payroll.createAdjustmentInTransaction).not.toHaveBeenCalled();
+  });
+
+  it("deletes only adjustments linked to the offboarding instance", async () => {
+    const { service, tx, payroll } = makeSettlementHarness();
+    const result = await service.deleteFinalSettlementAdjustment(user, instance.id, editableAdjustment.id);
+
+    expect(payroll.deleteAdjustmentInTransaction).toHaveBeenCalledWith(
+      tx,
+      user,
+      draftRun.id,
+      editableAdjustment.id,
+      { offboardingId: instance.id },
+    );
+    expect(result.offboardingId).toBe(instance.id);
+  });
+
+  it("rejects deleting an adjustment from another source or a cancelled offboarding", async () => {
+    const mismatch = makeSettlementHarness({
+      adjustment: { ...editableAdjustment, offboardingId: "99999999-9999-4999-8999-999999999999" },
+    });
+    await expectHttpError(
+      mismatch.service.deleteFinalSettlementAdjustment(user, instance.id, editableAdjustment.id),
+      404,
+      "PAYROLL_ADJUSTMENT_NOT_FOUND",
+    );
+    expect(mismatch.payroll.deleteAdjustmentInTransaction).not.toHaveBeenCalled();
+
+    const cancelled = makeSettlementHarness({ instance: { ...instance, status: "CANCELLED" } });
+    await expectHttpError(
+      cancelled.service.deleteFinalSettlementAdjustment(user, instance.id, editableAdjustment.id),
+      409,
+      "OFFBOARDING_CANCELLED",
     );
   });
 });

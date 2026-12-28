@@ -244,7 +244,7 @@ modules/<module>/
 | **PayrollModule** | Salary components/structures, assignments, tax/pension policies, overtime rules, periods, runs, calculation, approval, finalization, payslips, adjustments | `salary_components`, `salary_structures`, `salary_structure_components`, `employee_salary_assignments`, `employee_salary_component_overrides`, `tax_policies`, `pension_policies`, `payroll_rule_versions`, `payroll_periods`, `payroll_runs`, `payroll_run_employees`, `payroll_run_lines`, `payroll_adjustments`, `payslips` | `payroll:read`, `payroll:configure`, `payroll:process`, `payroll:approve`, `payroll:finalize`, `payslip:read`, `payslip:read:self` | Employees, Attendance (approved summaries), Leave (paid/unpaid), Schedules, Documents, Audit |
 | **RecruitmentModule** | Job requisitions, candidates, applications, interviews, feedback, offers, hiring conversion | `job_requisitions`, `candidates`, `applications`, `interviews`, `offers` | `recruitment:read`, `recruitment:manage`, `recruitment:interview`, `recruitment:offer`, `recruitment:hire` | Organization, Documents, Employees (hire), Onboarding (event), Audit |
 | **OnboardingModule** | Templates, task definitions, onboarding instances and tasks | `onboarding_templates`, `onboarding_template_tasks`, `onboarding_instances`, `onboarding_tasks` | `onboarding:read`, `onboarding:manage`, `onboarding:complete` | Employees, Documents, Audit |
-| **OffboardingModule** | Offboarding checklists, tasks, exit interviews, clearance, final settlement trigger | `offboarding_instances`, `offboarding_tasks`, `exit_interviews` | `offboarding:read`, `offboarding:manage`, `offboarding:complete` | Employees, Documents, Payroll (final settlement), Audit |
+| **OffboardingModule** | Offboarding checklists, tasks, exit interviews, clearance completion, manual final-settlement payroll adjustments via `PayrollModule` | `offboarding_instances`, `offboarding_tasks`, `exit_interviews` | `onboarding:read`, `onboarding:manage` | Employees, Documents, Payroll (final settlement), Audit |
 | **PerformanceModule** | Cycles, goals, self/manager/peer reviews, ratings | `performance_cycles`, `goals`, `performance_reviews`, `review_ratings` | `performance:read`, `performance:manage`, `performance:review` | Employees, Audit |
 | **TrainingModule** | Courses, sessions, enrollments, completion, certificates | `training_courses`, `training_sessions`, `training_enrollments`, `training_certificates` | `training:read`, `training:manage`, `training:enroll` | Employees, Documents, Audit |
 | **DocumentsModule** | Private upload/download, metadata, categories, visibility, checksum, access log, retention | `documents`, `document_access_logs` | `document:read`, `document:upload`, `document:delete`, `document:manage` | Storage, Crypto, Audit |
@@ -274,6 +274,12 @@ Examples:
 - `PayrollModule` reads approved attendance summaries, approved leave, and
   employee compensation through public query interfaces, then snapshots all
   inputs into the run.
+- `OffboardingModule` integrates final settlement through `PayrollModule`
+  transactional adjustment helpers (`createAdjustmentInTransaction` /
+  `deleteAdjustmentInTransaction`), preserving payroll eligibility, run-lock,
+  calculated-run reset, and audit rules without direct table writes.
+  `payroll_officer` also holds `onboarding:read` to open offboarding records
+  while `hr_manager` remains without payroll settlement permissions.
 - `RecruitmentModule` converts an accepted offer into an employee through
   `EmployeesModule` and emits `employee.hired`, which `OnboardingModule`
   consumes.
@@ -558,7 +564,7 @@ Permissions answer "what action"; scope answers "on which records".
 | Leave | `/leave/types`, `/leave/policies`, `/leave/balances`, `/leave/requests`, `/leave/requests/:id/submit`, `/leave/requests/:id/approve`, `/leave/requests/:id/reject`, `/leave/requests/:id/cancel`, `/leave/ledger` |
 | Payroll | `/payroll/components`, `/payroll/structures`, `/payroll/assignments`, `/payroll/tax-policies`, `/payroll/pension-policies`, `/payroll/rule-versions`, `/payroll/periods`, `/payroll/runs`, `/payroll/runs/:id/calculate`, `/payroll/runs/:id/approve`, `/payroll/runs/:id/finalize`, `/payroll/adjustments`, `/payslips` |
 | Recruitment | `/recruitment/jobs`, `/recruitment/candidates`, `/recruitment/applications`, `/recruitment/interviews`, `/recruitment/offers`, `/recruitment/offers/:id/hire` |
-| Onboarding/Offboarding | `/onboarding/templates`, `/onboarding/instances`, `/offboarding/instances`, `/offboarding/instances/:id/exit-interview` |
+| Onboarding/Offboarding | `/onboarding/templates`, `/onboarding/instances`, `/offboarding/instances`, `/offboarding/instances/:id/exit-interview`, `/offboarding/instances/:id/final-settlement`, `/offboarding/instances/:id/final-settlement/adjustments/:adjustmentId` |
 | Performance | `/performance/cycles`, `/performance/goals`, `/performance/reviews` |
 | Training | `/training/courses`, `/training/sessions`, `/training/enrollments`, `/training/certificates` |
 | Documents | `/documents`, `/documents/upload`, `/documents/:id/download`, `/documents/:id`, `/documents/:id/access-logs` |
