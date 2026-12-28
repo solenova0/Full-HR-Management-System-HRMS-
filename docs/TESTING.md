@@ -1,9 +1,9 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-27 for the hardening pass (local development
-environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432,
-Redis `hrms-redis` on 56379). Baseline 2026-12-26 QA rows are marked below and
-retained as prior evidence.
+**Last executed:** 2026-12-28 for the OFF-002 exit-interviews pass (local
+development environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres`
+on 55432, Redis `hrms-redis` on 56379). The 2026-12-27 hardening pass and
+baseline 2026-12-26 QA rows are retained as prior evidence.
 
 ## Automated suites
 
@@ -12,9 +12,10 @@ retained as prior evidence.
 | `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks (web build includes proxy/dynamic rendering) |
 | `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks |
 | `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks |
-| `pnpm test` | Jest API + Vitest web | Passed: API 8 suites / 38 tests, web 4 files / 15 tests (53 total) |
-| `pnpm test:e2e` | Playwright Chromium smoke against built API + web (`E2E_PORT=3217`) | Passed: 4/4 tests in `apps/web/e2e/smoke.spec.ts` (including CSP header/nonce assertion) |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-26 baseline; no schema change in hardening pass |
+| `pnpm test` | Jest API + Vitest web | Passed: API 9 suites / 43 tests, web 4 files / 15 tests (58 total) |
+| `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed: 5/5 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` exit-interview workflow) |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-28 with `ExitInterview` model |
+| Fresh migration deploy | Two migrations applied to scratch `hrms_off002_test` DB | Passed: `20261221192436_init`, `20261228000000_exit_interviews`; `exit_interviews` RLS forced (`t`); scratch DB dropped |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
@@ -25,6 +26,7 @@ retained as prior evidence.
 | Metrics endpoint smoke | `/metrics` without/mistyped/valid bearer; scrape twice | `401` without/wrong token; `200` with valid token showing `http_requests_total`, histogram, `hrms_db_up=1`, `hrms_redis_up=1`; `/metrics` excluded from HTTP request metrics |
 | CSP/header smoke | `GET /login` headers + HTML nonce inspection | CSP includes nonce + `'strict-dynamic'`, no `'unsafe-eval'`; all 18 script tags carry matching nonce; static security headers present; Playwright asserts this |
 | Plan-limit live check | Throwaway QA tenant + temporary plan (`employeeLimit=1`, `seats=1`) | `POST /employees` → `409 PLAN_EMPLOYEE_LIMIT_EXCEEDED`; `POST /invitations` → `409 PLAN_SEAT_LIMIT_EXCEEDED`; after restoring plan → employee `201`; temp plan removed |
+| Offboarding exit-interview live check | Demo HR login; invalid date; `PUT /offboarding/instances/:id/exit-interview` create/update; detail/list; audit rows; `hrms_app` RLS query | Invalid date → `400 VALIDATION_ERROR`; create/update → `200` with same exit-interview id, interviewer `Hannah Reyes`, responses updated, list summary present; audit emitted `recorded` + `updated`; cross-tenant RLS count `0` |
 | Docker API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built successfully; runtime user `node` (2026-12-26 baseline; rebuild at release) |
 | Docker web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built successfully; runtime user `node`, workdir `/app/apps/web` (2026-12-26 baseline; rebuild at release) |
 
@@ -50,6 +52,9 @@ retained as prior evidence.
 - `apps/api/src/modules/metrics/metrics.controller.spec.ts` — disabled/missing
   token 404, bad bearer 401, Prometheus exposition with HTTP metrics and
   dependency gauges.
+- `apps/api/src/modules/offboarding/offboarding.service.spec.ts` — exit-interview
+  create/update upsert, audit before/after summaries, cancelled/missing instance
+  errors, and final-task clearance completion (`COMPLETED` + outbox event).
 - `apps/web/src/lib/security-headers.test.ts` — CSP dev/prod directives, API
   origin normalization, static headers/HSTS conditions.
 - `apps/web/src/lib/api/client.test.ts`, `src/lib/utils.test.ts`,
@@ -65,6 +70,9 @@ retained as prior evidence.
    `/attendance`, `/leave`, `/payroll`, `/recruitment`, `/onboarding`,
    `/offboarding`, `/performance`, `/training`, `/documents`,
    `/notifications`, `/reports`, `/settings`) with no API 4xx/5xx responses.
+4. `apps/web/e2e/offboarding.spec.ts` — owner opens the seeded offboarding
+   checklist, records an exit interview, verifies the saved summary and list
+   `Recorded` badge, then closes the dialog.
 
 ## Manual functional QA (executed against live API on 2026-12-26)
 
@@ -82,7 +90,7 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
 | Documents | Multipart upload, metadata, download content round-trip, access log entry | Passed |
 | Reports | Dashboard; all 8 report types; CSV export generate + download | Passed |
 | Recruitment | Requisition, candidate, application, stage, interview + feedback, offer send/accept, hire → new employee (`EMP-0004`) | Passed |
-| Onboarding/offboarding | Template instance with 4 tasks; task update; offboarding instance with task | Passed |
+| Onboarding/offboarding | Template instance with 4 tasks; task update; offboarding instance with task; exit interview create/update + audit | Passed |
 | Performance | Cycle, goal + progress, self review submit + finalize | Passed |
 | Training | Course, session, enrollment, completion, certificate issued | Passed |
 | Invitations | Invite admin + hr_manager; accept token; invited user logs in with assigned role and employee record | Passed |

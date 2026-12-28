@@ -6,6 +6,7 @@ import type { AuthUser } from "../../common/decorators";
 import type {
   CreateOffboardingDto,
   OffboardingTaskUpdateDto,
+  RecordExitInterviewDto,
   TalentListQueryDto,
 } from "../../common/dto";
 import { badRequest, conflict, forbidden, notFound } from "../../common/errors";
@@ -27,6 +28,26 @@ const EMPLOYEE_SUMMARY_SELECT = {
   hireDate: true,
   terminationDate: true,
 } as const;
+
+const CONDUCTED_BY_SELECT = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+} as const;
+
+function exitInterviewAuditSummary(interview: { interviewDate: Date; responses: unknown; overallFeedback: string | null; rehireEligible: boolean | null }) {
+  const responseKeys =
+    interview.responses && typeof interview.responses === "object" && !Array.isArray(interview.responses)
+      ? Object.keys(interview.responses as Record<string, unknown>)
+      : [];
+  return {
+    interviewDate: interview.interviewDate.toISOString().slice(0, 10),
+    rehireEligible: interview.rehireEligible,
+    hasFeedback: Boolean(interview.overallFeedback),
+    responseKeys,
+  };
+}
 
 @Injectable()
 export class OffboardingService {
@@ -69,13 +90,20 @@ export class OffboardingService {
   private async enrichInstances(tx: Prisma.TransactionClient, tenantId: string, rows: Awaited<ReturnType<typeof tx.offboardingInstance.findMany>>) {
     const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
     const instanceIds = rows.map((row) => row.id);
-    const [employees, tasks] = await Promise.all([
+    const [employees, tasks, exitInterviews] = await Promise.all([
       employeeIds.length ? tx.employee.findMany({ where: { tenantId, id: { in: employeeIds } }, select: EMPLOYEE_SUMMARY_SELECT }) : [],
       instanceIds.length
         ? tx.offboardingTask.findMany({ where: { tenantId, offboardingId: { in: instanceIds } }, select: { offboardingId: true, status: true } })
         : [],
+      instanceIds.length
+        ? tx.exitInterview.findMany({
+            where: { tenantId, offboardingId: { in: instanceIds } },
+            select: { offboardingId: true, interviewDate: true, rehireEligible: true },
+          })
+        : [],
     ]);
     const employeeById = new Map(employees.map((item) => [item.id, item]));
+    const interviewByOffboarding = new Map(exitInterviews.map((item) => [item.offboardingId, item]));
     return rows.map((row) => {
       const instanceTasks = tasks.filter((task) => task.offboardingId === row.id);
       const totalTasks = instanceTasks.length;
@@ -83,6 +111,7 @@ export class OffboardingService {
       return {
         ...row,
         employee: employeeById.get(row.employeeId) ?? null,
+        exitInterview: interviewByOffboarding.get(row.id) ?? null,
         totalTasks,
         completedTasks,
         progressPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
@@ -93,19 +122,24 @@ export class OffboardingService {
   private async instanceDetail(tx: Prisma.TransactionClient, tenantId: string, id: string) {
     const instance = await tx.offboardingInstance.findUnique({ where: { id } });
     if (!instance || instance.tenantId !== tenantId) throw notFound("OFFBOARDING_NOT_FOUND", "Offboarding instance not found");
-    const [employee, tasks] = await Promise.all([
+    const [employee, tasks, exitInterview] = await Promise.all([
       tx.employee.findUnique({ where: { id: instance.employeeId }, select: EMPLOYEE_SUMMARY_SELECT }),
       tx.offboardingTask.findMany({
         where: { tenantId, offboardingId: id },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       }),
+      tx.exitInterview.findUnique({ where: { offboardingId: id } }),
     ]);
+    const conductedBy = exitInterview
+      ? await tx.user.findUnique({ where: { id: exitInterview.conductedByUserId }, select: CONDUCTED_BY_SELECT })
+      : null;
     const totalTasks = tasks.length;
     const completedTasks = tasks.filter((task) => task.status === "COMPLETED").length;
     return {
       ...instance,
       employee,
       tasks,
+      exitInterview: exitInterview ? { ...exitInterview, conductedBy } : null,
       totalTasks,
       completedTasks,
       progressPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
@@ -292,6 +326,51 @@ export class OffboardingService {
           progressPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
         },
       };
+    });
+  }
+
+  async recordExitInterview(user: AuthUser, instanceId: string, input: RecordExitInterviewDto) {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const instance = await tx.offboardingInstance.findUnique({ where: { id: instanceId } });
+      if (!instance || instance.tenantId !== user.tenantId) {
+        throw notFound("OFFBOARDING_NOT_FOUND", "Offboarding instance not found");
+      }
+      if (instance.status === "CANCELLED") {
+        throw conflict("OFFBOARDING_CANCELLED", "Cancelled offboarding cannot receive an exit interview");
+      }
+      await this.access.assertVisible(tx, user, instance.employeeId);
+      const existing = await tx.exitInterview.findUnique({ where: { offboardingId: instanceId } });
+      const interviewDate = parseDateOnly(input.interviewDate);
+      const responses = (input.responses ?? {}) as Prisma.InputJsonValue;
+      const saved = await tx.exitInterview.upsert({
+        where: { offboardingId: instanceId },
+        create: {
+          tenantId: user.tenantId,
+          offboardingId: instanceId,
+          conductedByUserId: user.userId,
+          interviewDate,
+          responses,
+          overallFeedback: input.overallFeedback ?? null,
+          rehireEligible: input.rehireEligible ?? null,
+        },
+        update: {
+          conductedByUserId: user.userId,
+          interviewDate,
+          responses,
+          overallFeedback: input.overallFeedback ?? null,
+          rehireEligible: input.rehireEligible ?? null,
+        },
+      });
+      await this.audit.record(tx, {
+        tenantId: user.tenantId,
+        action: existing ? "offboarding.exit_interview_updated" : "offboarding.exit_interview_recorded",
+        entityType: "ExitInterview",
+        entityId: saved.id,
+        before: existing ? exitInterviewAuditSummary(existing) : undefined,
+        after: exitInterviewAuditSummary(saved),
+        metadata: { offboardingId: instanceId, employeeId: instance.employeeId },
+      });
+      return this.instanceDetail(tx, user.tenantId, instanceId);
     });
   }
 }

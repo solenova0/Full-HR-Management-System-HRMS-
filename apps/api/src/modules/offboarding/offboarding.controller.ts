@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser, RequirePermissions, type AuthUser } from "../../common/decorators";
 import {
   CreateOffboardingDto,
   OffboardingTaskUpdateDto,
+  RecordExitInterviewDto,
   TalentListQueryDto,
 } from "../../common/dto";
 import { OffboardingService } from "./offboarding.service";
@@ -42,5 +43,16 @@ export class OffboardingController {
     @Body() body: OffboardingTaskUpdateDto,
   ) {
     return { data: await this.offboarding.updateTask(user, id, taskId, body) };
+  }
+
+  @RequirePermissions("onboarding:manage")
+  @Put("instances/:id/exit-interview")
+  @ApiOperation({ summary: "Record or update an offboarding exit interview" })
+  async recordExitInterview(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: RecordExitInterviewDto,
+  ) {
+    return { data: await this.offboarding.recordExitInterview(user, id, body) };
   }
 }

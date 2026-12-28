@@ -255,3 +255,74 @@ CSP/security headers. No Prisma schema migration was required.
   enforcement/per-account lockout if required by policy.
 - Expand committed integration/authorization/tenant-isolation/concurrency
   suites and complete staging/full-Compose validation.
+
+---
+
+## 2026-12-28 — OFF-002 Exit Interviews and Clearance Completion
+
+**State:** Implemented and verified locally; uncommitted pending review.
+
+### Actions
+
+- Added Prisma `ExitInterview` model and migration
+  `20261228000000_exit_interviews` for `exit_interviews` with:
+  - tenant FK, composite `(tenantId, offboardingId)` FK to
+    `offboarding_instances` (cascade), and `conductedByUserId` FK to `users`;
+  - unique `offboardingId`, `interviewDate` date, `responses` JSONB,
+    `overallFeedback`, `rehireEligible`, and timestamps;
+  - forced tenant RLS policy and `hrms_app` SELECT/INSERT/UPDATE/DELETE grants.
+- Added `recordExitInterviewSchema` / `exitInterviewResponsesSchema` in
+  `@hrms/contracts` and `RecordExitInterviewDto`.
+- Extended `OffboardingService`:
+  - list responses include an `exitInterview` summary or `null`;
+  - detail responses include full `exitInterview` with `conductedBy` user;
+  - `PUT /offboarding/instances/:id/exit-interview` idempotently creates or
+    updates the interview, enforces tenant visibility, rejects cancelled
+    offboarding with `409 OFFBOARDING_CANCELLED`, and audits concise
+    before/after summaries (`responses` keys only, not full free text).
+- Extended the offboarding page:
+  - list shows `Recorded` / `Not recorded` exit-interview badges;
+  - detail dialog shows recorded interview details and, for
+    `onboarding:manage`, a form for interview date, rehire eligibility, reason
+    for leaving, what went well, areas for improvement, and overall feedback;
+  - preserves unknown prior JSON response keys when updating through the UI.
+- Added `apps/api/src/modules/offboarding/offboarding.service.spec.ts` covering
+  create/update, audit, error paths, and clearance auto-completion/outbox event
+  when the final task completes.
+- Added `apps/web/e2e/offboarding.spec.ts` covering the end-to-end exit
+  interview recording flow.
+- Updated API docs, architecture route path, database design note, traceability
+  (OFF-002 → `TESTED`), known issues (KI-004 counts, KI-010 narrowed), and
+  testing evidence.
+
+### Decisions
+
+- Keep exit interviews independent of checklist completion: any non-cancelled
+  instance can receive or update an exit interview, including completed ones;
+  checklist completion continues to auto-complete the offboarding instance and
+  emit `offboarding.completed`.
+- Store flexible `responses` JSON for SRS-agnostic interview questions while
+  the UI captures common fields; API audit logs record response keys and flags
+  rather than full free-text content.
+- Use `PUT` as an idempotent upsert keyed by offboarding instance.
+
+### Findings
+
+- Fresh migration deploy on scratch DB applied both migrations successfully and
+  confirmed forced RLS on `exit_interviews`; scratch DB dropped.
+- Local full verification on 2026-12-28: `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, `pnpm test` API 9 suites/43 tests + web 4 files/15 tests
+  (58 total), `pnpm test:e2e` 5/5 passed, Prisma validate passed.
+- Live API check on seeded demo offboarding: invalid date → `400
+  VALIDATION_ERROR`; create and update → `200` with same id, list/detail
+  summaries, `Hannah Reyes` interviewer, and `recorded`/`updated` audit rows;
+  `hrms_app` with a different tenant context saw `0` exit-interview rows.
+- Local demo offboarding instance for Marco now has a recorded exit interview
+  from live/E2E verification; this is a local QA artifact.
+
+### Next
+
+- Review/commit the OFF-002 changes and push after verification.
+- Implement OFF-003 final settlement/payroll adjustment integration.
+- Continue remaining traceability gaps (KI-003 malware scanning, KI-005
+  MFA/email-verification/account lockout, KI-002 backup verification automation).

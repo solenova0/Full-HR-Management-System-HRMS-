@@ -825,7 +825,10 @@ Same shape as onboarding tasks plus `category` (`IT`, `HR`, `FINANCE`,
 Columns: `id`, `tenant_id`, `offboarding_instance_id` unique, `conducted_by`
 FK users, `interview_date` date, `responses` jsonb, `overall_feedback`,
 `rehire_eligible` boolean, `created_at`, `updated_at`. Composite FK
-offboarding.
+offboarding. Implemented in migration `20261228000000_exit_interviews` using
+Prisma camelCase columns (`offboardingId`, `conductedByUserId`,
+`interviewDate`, `responses`, `overallFeedback`, `rehireEligible`) with the
+composite offboarding FK, user FK, forced tenant RLS, and `hrms_app` grants.
 
 ---
 

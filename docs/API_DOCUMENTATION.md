@@ -204,6 +204,15 @@ Hiring an accepted offer creates an employee record and employment history.
 | GET/POST | `/offboarding/instances` | `onboarding:read` / `onboarding:manage` |
 | GET | `/offboarding/instances/:id` | `onboarding:read` |
 | PATCH | `/offboarding/instances/:id/tasks/:taskId` | `onboarding:read` (self task) / manage |
+| PUT | `/offboarding/instances/:id/exit-interview` | `onboarding:manage` |
+
+Recording an exit interview is an idempotent upsert keyed by offboarding
+instance. It accepts `interviewDate` (`YYYY-MM-DD`), `responses` (JSON object of
+up to 50 string/number/boolean values), optional `overallFeedback`, and
+optional `rehireEligible`. Cancelled offboarding instances return `409
+OFFBOARDING_CANCELLED`; the response returns the offboarding detail with
+`exitInterview.conductedBy`. List responses include an `exitInterview` summary
+(`offboardingId`, `interviewDate`, `rehireEligible`) or `null`.
 
 ## Performance and training
 

@@ -4,15 +4,15 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { createOffboardingSchema } from "@hrms/contracts";
+import { createOffboardingSchema, recordExitInterviewSchema } from "@hrms/contracts";
 import { api, errorMessage } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
 import { useEmployeeOptions } from "@/lib/reference";
 import { formatDate, fullName } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -78,6 +78,16 @@ export default function OffboardingPage() {
           </div>
         </div>
       ),
+    },
+    {
+      key: "exitInterview",
+      label: "Exit interview",
+      render: (row) =>
+        row.exitInterview ? (
+          <Badge variant="success">Recorded</Badge>
+        ) : (
+          <Badge variant="outline">Not recorded</Badge>
+        ),
     },
     { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
     {
@@ -160,6 +170,7 @@ export default function OffboardingPage() {
 
       <OffboardingDetailDialog
         instanceId={detailId}
+        canManage={canManage}
         onClose={() => setDetailId(null)}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ["offboarding-instances"] })}
       />
@@ -325,21 +336,53 @@ function CreateOffboardingDialog({
 
 function OffboardingDetailDialog({
   instanceId,
+  canManage,
   onClose,
   onChanged,
 }: {
   instanceId: string | null;
+  canManage: boolean;
   onClose: () => void;
   onChanged: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
   const [busyTask, setBusyTask] = React.useState<string | null>(null);
+  const [interviewDate, setInterviewDate] = React.useState("");
+  const [reasonForLeaving, setReasonForLeaving] = React.useState("");
+  const [whatWentWell, setWhatWentWell] = React.useState("");
+  const [areasForImprovement, setAreasForImprovement] = React.useState("");
+  const [overallFeedback, setOverallFeedback] = React.useState("");
+  const [rehireEligible, setRehireEligible] = React.useState("");
+  const [interviewError, setInterviewError] = React.useState("");
+  const [savingInterview, setSavingInterview] = React.useState(false);
   const detail = useQuery({
     queryKey: ["offboarding-instances", "detail", instanceId],
     queryFn: async () => (await api.get<Record<string, any>>(`/offboarding/instances/${instanceId}`)).data,
     enabled: Boolean(instanceId),
   });
   const instance = detail.data;
+  const exitInterview = instance?.exitInterview;
+
+  React.useEffect(() => {
+    if (!instanceId) return;
+    const responses =
+      exitInterview?.responses && typeof exitInterview.responses === "object" && !Array.isArray(exitInterview.responses)
+        ? (exitInterview.responses as Record<string, unknown>)
+        : {};
+    setInterviewDate(
+      exitInterview?.interviewDate
+        ? String(exitInterview.interviewDate).slice(0, 10)
+        : instance?.lastWorkingDate
+          ? String(instance.lastWorkingDate).slice(0, 10)
+          : "",
+    );
+    setReasonForLeaving(typeof responses.reasonForLeaving === "string" ? responses.reasonForLeaving : "");
+    setWhatWentWell(typeof responses.whatWentWell === "string" ? responses.whatWentWell : "");
+    setAreasForImprovement(typeof responses.areasForImprovement === "string" ? responses.areasForImprovement : "");
+    setOverallFeedback(exitInterview?.overallFeedback ?? "");
+    setRehireEligible(exitInterview?.rehireEligible === true ? "YES" : exitInterview?.rehireEligible === false ? "NO" : "");
+    setInterviewError("");
+  }, [instanceId, instance?.lastWorkingDate, exitInterview?.updatedAt, exitInterview?.interviewDate, exitInterview?.overallFeedback, exitInterview?.rehireEligible, exitInterview?.responses]);
 
   const updateTask = async (taskId: string, status: string) => {
     if (!instanceId) return;
@@ -356,9 +399,54 @@ function OffboardingDetailDialog({
     }
   };
 
+  const saveExitInterview = async () => {
+    if (!instanceId) return;
+    const priorResponses =
+      exitInterview?.responses && typeof exitInterview.responses === "object" && !Array.isArray(exitInterview.responses)
+        ? (exitInterview.responses as Record<string, unknown>)
+        : {};
+    const responses: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(priorResponses)) {
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        responses[key] = value;
+      }
+    }
+    const trimmed: Record<string, string> = {
+      reasonForLeaving: reasonForLeaving.trim(),
+      whatWentWell: whatWentWell.trim(),
+      areasForImprovement: areasForImprovement.trim(),
+    };
+    for (const [key, value] of Object.entries(trimmed)) {
+      if (value) responses[key] = value;
+      else delete responses[key];
+    }
+    const parsed = recordExitInterviewSchema.safeParse({
+      interviewDate,
+      responses,
+      overallFeedback: overallFeedback.trim() || null,
+      rehireEligible: rehireEligible === "YES" ? true : rehireEligible === "NO" ? false : null,
+    });
+    if (!parsed.success) {
+      setInterviewError(parsed.error.issues[0]?.message ?? "Please complete the exit interview");
+      return;
+    }
+    setInterviewError("");
+    setSavingInterview(true);
+    try {
+      await api.put(`/offboarding/instances/${instanceId}/exit-interview`, parsed.data);
+      toast.success("Exit interview saved");
+      await queryClient.invalidateQueries({ queryKey: ["offboarding-instances"] });
+      await onChanged();
+    } catch (error) {
+      setInterviewError(errorMessage(error));
+    } finally {
+      setSavingInterview(false);
+    }
+  };
+
   return (
     <Dialog open={Boolean(instanceId)} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             Offboarding checklist{instance?.employee ? ` — ${fullName(instance.employee)}` : ""}
@@ -373,34 +461,128 @@ function OffboardingDetailDialog({
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : detail.isError ? (
           <ErrorState message={errorMessage(detail.error)} onRetry={() => detail.refetch()} />
-        ) : instance?.tasks?.length ? (
-          <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-            {instance.tasks.map((task: Record<string, any>) => (
-              <div key={task.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{task.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {task.category} · {task.assigneeRole}
-                    {task.completedAt ? ` · completed ${formatDate(task.completedAt)}` : ""}
-                  </p>
-                </div>
-                <Select
-                  value={task.status}
-                  disabled={busyTask === task.id}
-                  onChange={(event) => void updateTask(task.id, event.target.value)}
-                  className="w-36 shrink-0"
-                >
-                  {TASK_STATUSES.map((value) => (
-                    <option key={value} value={value}>
-                      {value.replace(/_/g, " ")}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            ))}
-          </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No tasks in this checklist.</p>
+          <div className="max-h-[60vh] space-y-5 overflow-y-auto pr-1">
+            {instance?.tasks?.length ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Clearance tasks</p>
+                {instance.tasks.map((task: Record<string, any>) => (
+                  <div key={task.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{task.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {task.category} · {task.assigneeRole}
+                        {task.completedAt ? ` · completed ${formatDate(task.completedAt)}` : ""}
+                      </p>
+                    </div>
+                    <Select
+                      value={task.status}
+                      disabled={busyTask === task.id}
+                      onChange={(event) => void updateTask(task.id, event.target.value)}
+                      className="w-36 shrink-0"
+                    >
+                      {TASK_STATUSES.map((value) => (
+                        <option key={value} value={value}>
+                          {value.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No tasks in this checklist.</p>
+            )}
+
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">Exit interview</p>
+                {exitInterview ? <Badge variant="success">Recorded</Badge> : <Badge variant="outline">Not recorded</Badge>}
+              </div>
+              {exitInterview ? (
+                <div className="rounded-md border bg-muted/30 p-3 text-sm">
+                  <p>
+                    Interviewed {formatDate(exitInterview.interviewDate)}
+                    {exitInterview.conductedBy
+                      ? ` by ${fullName(exitInterview.conductedBy)}`
+                      : ""}
+                    {" · "}
+                    Rehire eligible:{" "}
+                    {exitInterview.rehireEligible === true
+                      ? "Yes"
+                      : exitInterview.rehireEligible === false
+                        ? "No"
+                        : "Not assessed"}
+                  </p>
+                  {typeof exitInterview.responses?.reasonForLeaving === "string" && exitInterview.responses.reasonForLeaving ? (
+                    <p className="mt-2 whitespace-pre-wrap">
+                      <span className="font-medium">Reason for leaving:</span> {exitInterview.responses.reasonForLeaving}
+                    </p>
+                  ) : null}
+                  {typeof exitInterview.responses?.whatWentWell === "string" && exitInterview.responses.whatWentWell ? (
+                    <p className="mt-2 whitespace-pre-wrap">
+                      <span className="font-medium">What went well:</span> {exitInterview.responses.whatWentWell}
+                    </p>
+                  ) : null}
+                  {typeof exitInterview.responses?.areasForImprovement === "string" && exitInterview.responses.areasForImprovement ? (
+                    <p className="mt-2 whitespace-pre-wrap">
+                      <span className="font-medium">Areas for improvement:</span> {exitInterview.responses.areasForImprovement}
+                    </p>
+                  ) : null}
+                  {exitInterview.overallFeedback ? (
+                    <p className="mt-2 whitespace-pre-wrap">
+                      <span className="font-medium">Overall feedback:</span> {exitInterview.overallFeedback}
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {canManage ? "Record the exit interview to complete offboarding records." : "Not recorded yet."}
+                </p>
+              )}
+              {canManage ? (
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="exit-interview-date" className="mb-1 block text-sm font-medium">Interview date</label>
+                      <Input id="exit-interview-date" type="date" value={interviewDate} onChange={(event) => setInterviewDate(event.target.value)} />
+                    </div>
+                    <div>
+                      <label htmlFor="exit-interview-rehire" className="mb-1 block text-sm font-medium">Rehire eligible</label>
+                      <Select id="exit-interview-rehire" value={rehireEligible} onChange={(event) => setRehireEligible(event.target.value)}>
+                        <option value="">Not assessed</option>
+                        <option value="YES">Yes</option>
+                        <option value="NO">No</option>
+                      </Select>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="exit-interview-reason" className="mb-1 block text-sm font-medium">Reason for leaving</label>
+                    <Textarea id="exit-interview-reason" rows={2} value={reasonForLeaving} onChange={(event) => setReasonForLeaving(event.target.value)} />
+                  </div>
+                  <div>
+                    <label htmlFor="exit-interview-well" className="mb-1 block text-sm font-medium">What went well</label>
+                    <Textarea id="exit-interview-well" rows={2} value={whatWentWell} onChange={(event) => setWhatWentWell(event.target.value)} />
+                  </div>
+                  <div>
+                    <label htmlFor="exit-interview-improvement" className="mb-1 block text-sm font-medium">Areas for improvement</label>
+                    <Textarea id="exit-interview-improvement" rows={2} value={areasForImprovement} onChange={(event) => setAreasForImprovement(event.target.value)} />
+                  </div>
+                  <div>
+                    <label htmlFor="exit-interview-feedback" className="mb-1 block text-sm font-medium">Overall feedback</label>
+                    <Textarea id="exit-interview-feedback" rows={3} value={overallFeedback} onChange={(event) => setOverallFeedback(event.target.value)} />
+                  </div>
+                  {interviewError ? <p className="text-sm text-destructive">{interviewError}</p> : null}
+                  <div className="flex justify-end">
+                    <Button onClick={() => void saveExitInterview()} disabled={savingInterview}>
+                      <Check className="h-4 w-4" />
+                      {savingInterview ? "Saving…" : exitInterview ? "Update exit interview" : "Record exit interview"}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

@@ -64,6 +64,7 @@ import {
   payrollRulesSchema,
   payrollRunDecisionSchema,
   payslipListQuerySchema,
+  recordExitInterviewSchema,
   registerCompanySchema,
   reportQuerySchema,
   resetPasswordSchema,
@@ -186,6 +187,7 @@ export class CreateOnboardingDto extends createZodDto(createOnboardingSchema) {}
 export class OnboardingTaskUpdateDto extends createZodDto(onboardingTaskUpdateSchema) {}
 export class CreateOffboardingDto extends createZodDto(createOffboardingSchema) {}
 export class OffboardingTaskUpdateDto extends createZodDto(offboardingTaskUpdateSchema) {}
+export class RecordExitInterviewDto extends createZodDto(recordExitInterviewSchema) {}
 export class CreatePerformanceCycleDto extends createZodDto(createPerformanceCycleSchema) {}
 export class UpdatePerformanceCycleDto extends createZodDto(updatePerformanceCycleSchema) {}
 export class CreateGoalDto extends createZodDto(createGoalSchema) {}

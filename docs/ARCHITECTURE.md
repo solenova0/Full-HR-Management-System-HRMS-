@@ -558,7 +558,7 @@ Permissions answer "what action"; scope answers "on which records".
 | Leave | `/leave/types`, `/leave/policies`, `/leave/balances`, `/leave/requests`, `/leave/requests/:id/submit`, `/leave/requests/:id/approve`, `/leave/requests/:id/reject`, `/leave/requests/:id/cancel`, `/leave/ledger` |
 | Payroll | `/payroll/components`, `/payroll/structures`, `/payroll/assignments`, `/payroll/tax-policies`, `/payroll/pension-policies`, `/payroll/rule-versions`, `/payroll/periods`, `/payroll/runs`, `/payroll/runs/:id/calculate`, `/payroll/runs/:id/approve`, `/payroll/runs/:id/finalize`, `/payroll/adjustments`, `/payslips` |
 | Recruitment | `/recruitment/jobs`, `/recruitment/candidates`, `/recruitment/applications`, `/recruitment/interviews`, `/recruitment/offers`, `/recruitment/offers/:id/hire` |
-| Onboarding/Offboarding | `/onboarding/templates`, `/onboarding/instances`, `/offboarding/instances`, `/offboarding/:id/exit-interview` |
+| Onboarding/Offboarding | `/onboarding/templates`, `/onboarding/instances`, `/offboarding/instances`, `/offboarding/instances/:id/exit-interview` |
 | Performance | `/performance/cycles`, `/performance/goals`, `/performance/reviews` |
 | Training | `/training/courses`, `/training/sessions`, `/training/enrollments`, `/training/certificates` |
 | Documents | `/documents`, `/documents/upload`, `/documents/:id/download`, `/documents/:id`, `/documents/:id/access-logs` |

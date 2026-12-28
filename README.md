@@ -10,19 +10,22 @@ S3-compatible document storage.
 **Core implementation complete and functionally verified; ready for staging
 validation.** No Critical/High defects were found in the baseline QA pass; the
 2026-12-27 hardening pass added scheduled jobs, plan-limit enforcement,
-Prometheus metrics, and nonce-based CSP/security headers. Remaining Medium/Low
-items are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The
-authoritative SRS was never supplied, so SRS-specific mapping remains `BLOCKED`
-(the master prompt and design docs are the working baseline).
+Prometheus metrics, and nonce-based CSP/security headers. The 2026-12-28
+offboarding pass added exit-interview records and clearance tracking. Remaining
+Medium/Low items are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
+The authoritative SRS was never supplied, so SRS-specific mapping remains
+`BLOCKED` (the master prompt and design docs are the working baseline).
 
-- Build, lint, typecheck, unit tests (API 38 / web 15), Playwright smoke E2E
-  (4/4), production dependency audit, Compose config, worker scheduled-job
-  smoke, metrics/plan-limit/CSP live checks, and CSP-active E2E passed on
-  2026-12-27. Baseline Gitleaks scan and backup/restore drill passed on
+- Build, lint, typecheck, unit tests (API 43 / web 15), Playwright E2E (5/5),
+  fresh migration deploy, Prisma validate, and live exit-interview checks passed
+  on 2026-12-28. Production dependency audit, Compose config, worker
+  scheduled-job smoke, metrics/plan-limit/CSP live checks, and CSP-active E2E
+  passed on 2026-12-27. Baseline Gitleaks scan and backup/restore drill passed on
   2026-12-26.
 - Core workflows verified live: registration, invitations, auth/RBAC/tenant
   isolation, employees, attendance, leave, payroll (separation of duties,
-  finalize, payslips), recruitment/hire, onboarding/offboarding, performance,
+  finalize, payslips), recruitment/hire, onboarding/offboarding (including
+  exit interviews), performance,
   training, documents, reports, notifications, settings, billing plans, audit.
 - See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md),
   [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md), and

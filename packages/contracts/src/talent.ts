@@ -115,6 +115,21 @@ export const createOffboardingSchema = z.object({
 });
 export const offboardingTaskUpdateSchema = onboardingTaskUpdateSchema;
 
+export const exitInterviewResponseValueSchema = z.union([
+  z.string().trim().max(4000),
+  z.number().finite(),
+  z.boolean(),
+]);
+export const exitInterviewResponsesSchema = z
+  .record(z.string().min(1).max(100), exitInterviewResponseValueSchema)
+  .refine((responses) => Object.keys(responses).length <= 50, { message: "At most 50 responses are allowed" });
+export const recordExitInterviewSchema = z.object({
+  interviewDate: isoDateSchema,
+  responses: exitInterviewResponsesSchema.default({}),
+  overallFeedback: z.string().trim().max(4000).nullable().optional(),
+  rehireEligible: z.boolean().nullable().optional(),
+});
+
 export const createPerformanceCycleSchema = z.object({
   name: z.string().trim().min(2).max(120),
   startDate: isoDateSchema,

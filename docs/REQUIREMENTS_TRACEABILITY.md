@@ -212,7 +212,7 @@
 | ONB-002 | Onboarding instances and assigned tasks with due dates and completion | P1 | `web:features/onboarding` | `api:modules/onboarding` | `onboarding_instances`, `onboarding_tasks` | int:onboarding-instances | VERIFIED | Onboarding instance/tasks created and listed live; task update tested |
 | ONB-003 | Automatic onboarding creation on employee hire | P1 | — | `api:modules/onboarding` | `onboarding_instances` | int:onboarding-trigger | IMPLEMENTED | Hiring service auto-creates onboarding from default template when present; not asserted in QA flow |
 | OFF-001 | Offboarding instances and checklist tasks | P1 | `web:features/offboarding` | `api:modules/offboarding` | `offboarding_instances`, `offboarding_tasks` | int:offboarding | TESTED | Offboarding instance/tasks created/listed live |
-| OFF-002 | Exit interviews and clearance completion | P1 | `web:features/offboarding/[id]` | `api:modules/offboarding` | `exit_interviews`, `offboarding_tasks` | int:exit-interviews | NOT_STARTED | No exit-interview model/routes; clearance tasks exist only as checklist (KI-010) |
+| OFF-002 | Exit interviews and clearance completion | P1 | `web:features/offboarding/[id]` | `api:modules/offboarding` | `exit_interviews`, `offboarding_tasks` | int:exit-interviews | TESTED | Exit-interview model/RLS/upsert route/UI and clearance auto-completion verified by unit tests and live create/update/list/detail/audit checks |
 | OFF-003 | Offboarding integrates final settlement/payroll adjustments | P1 | `web:features/offboarding/[id]` | `api:modules/offboarding`, `payroll` | `payroll_adjustments` | int:final-settlement | NOT_STARTED | No final-settlement/payroll adjustment integration (KI-010) |
 
 ---
