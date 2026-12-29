@@ -19,7 +19,16 @@ shared Zod schemas from `packages/contracts`; unknown fields are rejected.
   and the `X-CSRF-Token` header matching the `hrms_csrf` cookie.
 - Login with an email that belongs to multiple tenants returns
   `{ requiresTenantSelection: true, tenantSelectionToken, tenants }`; complete
-  sign-in with `POST /auth/select-tenant`.
+  sign-in with `POST /auth/select-tenant`. Email verification is checked before
+  returning a tenant-selection token and again when completing sign-in.
+- Unverified accounts with valid credentials receive `403 EMAIL_NOT_VERIFIED`;
+  call `POST /auth/resend-verification` (or use the login UI action) to invalidate
+  prior unused verification tokens and send a fresh link.
+- Failed password attempts are counted per account. The default threshold is 5
+  attempts and lockout duration 15 minutes (`AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and
+  `AUTH_LOCKOUT_MINUTES`). Locked accounts receive `429 ACCOUNT_LOCKED`;
+  successful login, email verification, and password reset clear failed-attempt
+  and lockout state. Successful login clears prior failed attempts.
 - Access tokens are never persisted in browser storage; the web client keeps them
   in memory and refreshes with `credentials: "include"`.
 
@@ -35,7 +44,8 @@ shared Zod schemas from `packages/contracts`; unknown fields are rejected.
 | GET | `/auth/me` | Bearer | Current user, tenant, roles, permissions, employee link |
 | PATCH | `/auth/me` | Bearer | Update own profile (`firstName`, `lastName`, `phone`, `locale`) |
 | POST | `/auth/change-password` | Bearer | Change password and revoke other sessions |
-| POST | `/auth/verify-email` | Public | Consume single-use email verification token |
+| POST | `/auth/verify-email` | Public | Consume single-use email verification token; clears lockout state |
+| POST | `/auth/resend-verification` | Public | Invalidate prior unused verification tokens and send a fresh link (generic response; dev token omitted in production) |
 | POST | `/auth/forgot-password` | Public | Request password reset (generic response) |
 | POST | `/auth/reset-password` | Public | Reset password with single-use token; revokes sessions |
 
@@ -64,10 +74,12 @@ Errors use RFC 7807 `application/problem+json` with a stable `code`:
 }
 ```
 
-Common status codes: `400` validation, `401` unauthenticated/expired token,
-`403` missing permission, data-scope denial, or separation-of-duties violation,
-`404` not found or cross-tenant object, `409` uniqueness/overlap/state conflict,
-`429` rate limited, `500` unexpected error without stack trace leakage.
+Common status codes: `400` validation, `401` unauthenticated/expired token or
+invalid credentials, `403` missing permission, data-scope denial,
+separation-of-duties violation, or `EMAIL_NOT_VERIFIED` at login, `404` not
+found or cross-tenant object, `409` uniqueness/overlap/state conflict, `429`
+rate limited or `ACCOUNT_LOCKED`, `500` unexpected error without stack trace
+leakage.
 
 ## Access, roles, and invitations
 

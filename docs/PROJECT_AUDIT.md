@@ -131,7 +131,7 @@ name unset for existing-container compatibility.
 | Limited automated integration/security coverage | Regressions | Unit + smoke E2E + manual QA evidence; add committed integration/authz/isolation/concurrency suites and coverage gates |
 | No scheduled jobs | Stale balances/absence/retention | KI-002; add workers/cron jobs |
 | No malware scan | Malicious uploads | MIME/size/magic-byte checks only; add scanner/quarantine |
-| Hardening gaps | Security posture | Add CSP, MFA/lockout, enforced verification; KI-005 |
+| Remaining hardening gap | Security posture | MFA not implemented; CSP/security headers, email-verification gate, resend flow, and per-account lockout are implemented; KI-005 |
 | No metrics/alerting | Operational visibility | Health probes + structured logs; add metrics/alerts |
 | 8 moderate dev/build advisories | Supply chain (non-prod) | Prod audit clean; upgrade/replace as available; full audit tracked |
 | Worker/S3/Compose runtime unverified | Integration breakage in deployment | Run worker tests, Compose stack, staging deployment |
@@ -146,18 +146,19 @@ name unset for existing-container compatibility.
 CSRF header, lockout/rate-limit decorators, RBAC permissions + data scopes,
 forced RLS + composite FKs, encrypted sensitive fields/masked bank display,
 audit logging/hash chain, upload MIME/size/magic-byte validation, private
-storage with access logs, RFC 7807 errors, CORS allowlist, Helmet headers (CSP
-absent), no committed secrets (Gitleaks clean), production dependency audit
-clean.
+storage with access logs, RFC 7807 errors, CORS allowlist, Helmet headers,
+nonce-based web CSP/security headers, email-verification login gate with resend,
+per-account lockout, no committed secrets (Gitleaks clean), production
+dependency audit clean.
 
 **Negative checks passed:** unauthenticated 401; employee/manager 403
 MISSING_PERMISSION; cross-tenant 404; separation-of-duties 403 payroll
 approval; duplicate active attendance 409; invalid payroll payload 400.
 
-**Open gaps:** KI-003 malware scan, KI-005 CSP/MFA/account lockout/email
-verification, KI-006 metrics/alerting, KI-007 moderate dev advisories, missing
-committed automated security suite. No Critical/High defects found in executed
-checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
+**Open gaps:** KI-003 malware scan, KI-005 MFA, KI-006 external
+metrics/alerting integration, KI-007 moderate dev advisories, missing committed
+automated security suite. No Critical/High defects found in executed checks.
+See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 
 ---
 

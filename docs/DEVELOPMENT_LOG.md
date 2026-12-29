@@ -404,3 +404,77 @@ CSP/security headers. No Prisma schema migration was required.
 - Review/commit the OFF-003 changes and push after verification; check GitHub CI.
 - Continue remaining traceability gaps (KI-003 malware scanning, KI-005
   MFA/email-verification/account lockout, KI-002 backup verification automation).
+
+---
+
+## 2026-12-29 — Auth Login Security (Email Verification + Per-Account Lockout)
+
+**State:** Implemented and verified locally.
+
+### Actions
+
+- Added migration `20261229000000_auth_login_security` adding
+  `users.failedLoginAttempts` (integer, not null, default `0`) and
+  `users.lockedUntil` (nullable timestamp).
+- Added configurable defaults in `@hrms/config` and `.env.example`:
+  `AUTH_MAX_FAILED_LOGIN_ATTEMPTS=5`, `AUTH_LOCKOUT_MINUTES=15`.
+- Extended auth contracts/DTOs with `resendVerificationSchema` /
+  `ResendVerificationDto` and added `POST /auth/resend-verification`
+  (`@Public`, 20/10 min rate limit).
+- Updated `AuthService`:
+  - enforce `emailVerifiedAt` in `login` and `completeLogin` with
+    `403 EMAIL_NOT_VERIFIED`;
+  - track failed password attempts and lock accounts at the threshold with
+    `429 ACCOUNT_LOCKED`; reject locked accounts before password verification;
+    start a fresh attempt window after expiry; clear attempts on successful login;
+  - clear failed-attempt/lockout state on email verification and password reset;
+  - implement `resendVerification`: generic response for unknown/verified
+    accounts, invalidate prior unused `EMAIL_VERIFICATION` tokens, create a fresh
+    24-hour hashed token, emit `EMAIL_SEND` outbox event, write
+    `auth.verification_requested` audit row, and return dev-only token outside
+    production.
+- Updated login UI to detect `EMAIL_NOT_VERIFIED` and offer “Resend verification
+  email” plus a token-entry link; local dev responses with a token redirect to
+  `/verify-email`.
+- Added 9 unit tests in `apps/api/src/modules/auth/auth.service.spec.ts` and a
+  Playwright login-security UI test in `apps/web/e2e/auth-security.spec.ts`.
+- Updated README, API documentation, architecture, database design, security,
+  traceability, known issues, and testing evidence.
+
+### Decisions
+
+- Use `403 EMAIL_NOT_VERIFIED` only after valid credentials, preserving generic
+  credential failures; use `429 ACCOUNT_LOCKED` for active or newly triggered
+  lockouts without revealing whether an email exists.
+- Keep resend responses generic (`{sent:true}`), invalidate older unused
+  verification tokens before issuing a new one, and keep dev-only token return
+  gated by `NODE_ENV !== production`.
+- Clear lockout on successful login, email verification, and password reset so
+  legitimate account recovery is not blocked; keep failed attempts bounded.
+- Default thresholds (5 attempts / 15 minutes) are environment-configurable.
+
+### Findings
+
+- Fresh migration deploy on scratch DB `hrms_auth_scratch` applied all four
+  migrations; confirmed `failedLoginAttempts` integer not null default `0` and
+  nullable `lockedUntil`; scratch DB dropped.
+- Local verification on 2026-12-29: `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, `pnpm test` API 11 suites/62 tests + web 4 files/15 tests
+  (77 total), `pnpm test:e2e` 7/7, Prisma validate passed.
+- Live fresh-tenant checks: register `201`; unverified login `403
+  EMAIL_NOT_VERIFIED`; resend `200` and old token `400 INVALID_TOKEN`; attempts
+  1–4 `401 INVALID_CREDENTIALS`; fifth and subsequent correct login `429
+  ACCOUNT_LOCKED`; new-token verify `200`; login `200`; DB showed
+  `emailVerifiedAt` set, `failedLoginAttempts=0`, `lockedUntil=NULL`; audit
+  contained `auth.verification_requested` and `auth.email_verified`. Throwaway
+  QA tenant/user were removed.
+- Live checks also confirmed demo logout with CSRF `200 {loggedOut:true}`,
+  verified-account resend generic `200 {sent:true}`, and unknown-email login
+  `401 INVALID_CREDENTIALS`.
+
+### Next
+
+- Review/commit the auth login-security changes and push after verification;
+  check GitHub CI.
+- Continue remaining traceability gaps (KI-003 malware scanning, KI-005 MFA,
+  KI-002 backup verification automation).

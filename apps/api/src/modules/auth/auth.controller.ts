@@ -9,6 +9,7 @@ import {
   ForgotPasswordDto,
   LoginDto,
   RegisterCompanyDto,
+  ResendVerificationDto,
   ResetPasswordDto,
   SelectTenantDto,
   UpdateProfileDto,
@@ -122,6 +123,15 @@ export class AuthController {
   @ApiOperation({ summary: "Verify an email address using a verification token" })
   async verifyEmail(@Body() body: VerifyEmailDto) {
     return { data: await this.auth.verifyEmail(body) };
+  }
+
+  @Public()
+  @RateLimit(20, 600)
+  @HttpCode(HttpStatus.OK)
+  @Post("resend-verification")
+  @ApiOperation({ summary: "Resend an email verification link" })
+  async resendVerification(@Body() body: ResendVerificationDto) {
+    return { data: await this.auth.resendVerification(body) };
   }
 
   @Public()

@@ -68,6 +68,7 @@ import {
   recordExitInterviewSchema,
   registerCompanySchema,
   reportQuerySchema,
+  resendVerificationSchema,
   resetPasswordSchema,
   selectTenantSchema,
   sendNotificationSchema,
@@ -121,6 +122,7 @@ export class SelectTenantDto extends createZodDto(selectTenantSchema) {}
 export class InviteMemberDto extends createZodDto(inviteMemberSchema) {}
 export class AcceptInvitationDto extends createZodDto(acceptInvitationSchema) {}
 export class ForgotPasswordDto extends createZodDto(forgotPasswordSchema) {}
+export class ResendVerificationDto extends createZodDto(resendVerificationSchema) {}
 export class ResetPasswordDto extends createZodDto(resetPasswordSchema) {}
 export class VerifyEmailDto extends createZodDto(verifyEmailSchema) {}
 export class ChangePasswordDto extends createZodDto(changePasswordSchema) {}

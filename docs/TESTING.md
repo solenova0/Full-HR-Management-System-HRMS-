@@ -1,22 +1,22 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-28 for the OFF-003 final-settlement adjustments
-pass (local development environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL
-`hrms-postgres` on 55432, Redis `hrms-redis` on 56379). The OFF-002
-exit-interviews pass, 2026-12-27 hardening pass, and baseline 2026-12-26 QA rows
-are retained as prior evidence.
+**Last executed:** 2026-12-29 for the auth login-security pass (local
+development environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL
+`hrms-postgres` on 55432, Redis `hrms-redis` on 56379). The OFF-003
+final-settlement pass, OFF-002 exit-interviews pass, 2026-12-27 hardening pass,
+and baseline 2026-12-26 QA rows are retained as prior evidence.
 
 ## Automated suites
 
 | Command | Scope | Result |
 |---|---|---|
-| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks (web build includes proxy/dynamic rendering) |
-| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks |
-| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks |
-| `pnpm test` | Jest API + Vitest web | Passed: API 10 suites / 53 tests, web 4 files / 15 tests (68 total) |
-| `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed: 6/6 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` exit-interview and final-settlement workflows) |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-28 with `PayrollAdjustment.offboardingId` |
-| Fresh migration deploy | Three migrations applied to scratch `hrms_off003_scratch` DB | Passed: `20261221192436_init`, `20261228000000_exit_interviews`, `20261228010000_final_settlement_adjustments`; nullable `offboardingId`, composite index, FK `ON DELETE SET NULL ("offboardingId")` confirmed; scratch DB dropped |
+| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2026-12-29 (web build includes proxy/dynamic rendering) |
+| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2026-12-29 |
+| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2026-12-29 |
+| `pnpm test` | Jest API + Vitest web | Passed on 2026-12-29: API 11 suites / 62 tests, web 4 files / 15 tests (77 total) |
+| `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1) |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-29 with `User.failedLoginAttempts`/`lockedUntil` (prior pass 2026-12-28 with `PayrollAdjustment.offboardingId`) |
+| Fresh migration deploy | Four migrations applied to scratch `hrms_auth_scratch` DB | Passed: `20261221192436_init`, `20261228000000_exit_interviews`, `20261228010000_final_settlement_adjustments`, `20261229000000_auth_login_security`; `failedLoginAttempts` integer not null default `0` and nullable `lockedUntil` confirmed; scratch DB dropped (prior 3-migration off003 scratch pass on 2026-12-28) |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
@@ -27,6 +27,7 @@ are retained as prior evidence.
 | Metrics endpoint smoke | `/metrics` without/mistyped/valid bearer; scrape twice | `401` without/wrong token; `200` with valid token showing `http_requests_total`, histogram, `hrms_db_up=1`, `hrms_redis_up=1`; `/metrics` excluded from HTTP request metrics |
 | CSP/header smoke | `GET /login` headers + HTML nonce inspection | CSP includes nonce + `'strict-dynamic'`, no `'unsafe-eval'`; all 18 script tags carry matching nonce; static security headers present; Playwright asserts this |
 | Plan-limit live check | Throwaway QA tenant + temporary plan (`employeeLimit=1`, `seats=1`) | `POST /employees` → `409 PLAN_EMPLOYEE_LIMIT_EXCEEDED`; `POST /invitations` → `409 PLAN_SEAT_LIMIT_EXCEEDED`; after restoring plan → employee `201`; temp plan removed |
+| Auth login-security live check | Fresh QA tenant register; unverified login; resend; old-token verify; four wrong passwords + fifth + locked correct login; verify new token; verified login; DB state; audit rows; demo logout; verified resend; unknown login | Register `201`; unverified login `403 EMAIL_NOT_VERIFIED`; resend `200` with fresh dev token; old token `400 INVALID_TOKEN`; wrong attempts 1–4 `401 INVALID_CREDENTIALS`; fifth and subsequent correct login `429 ACCOUNT_LOCKED`; new-token verify `200`; login `200` with access token; DB `emailVerifiedAt` set, `failedLoginAttempts=0`, `lockedUntil=NULL`; audit `auth.verification_requested` + `auth.email_verified`; demo logout with CSRF `200 {loggedOut:true}`; verified-account resend `200 {sent:true}`; unknown login `401 INVALID_CREDENTIALS`; QA tenant/user cleaned up |
 | Offboarding exit-interview live check | Demo HR login; invalid date; `PUT /offboarding/instances/:id/exit-interview` create/update; detail/list; audit rows; `hrms_app` RLS query | Invalid date → `400 VALIDATION_ERROR`; create/update → `200` with same exit-interview id, interviewer `Hannah Reyes`, responses updated, list summary present; audit emitted `recorded` + `updated`; cross-tenant RLS count `0` |
 | Offboarding final-settlement live check | Payroll-officer login/permissions; HR GET denial; `GET/POST/DELETE /offboarding/instances/:id/final-settlement`; run calculate/reset; audit; SQL FK/RLS probes | Payroll officer has `onboarding:read` + `payroll:manage`; HR GET → `403 MISSING_PERMISSION`; linked `321.45` addition created (`201`, `offboardingId` persisted), calculated run included it (`totalGross 648321.45`), delete reset run to `DRAFT`/zero totals; create/delete audit rows include `offboardingId`; FK delete probe set `offboardingId` NULL; `hrms_app` own-tenant count `1`, other-tenant count `0` |
 | Docker API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built successfully; runtime user `node` (2026-12-26 baseline; rebuild at release) |
@@ -34,6 +35,12 @@ are retained as prior evidence.
 
 ### Unit tests
 
+- `apps/api/src/modules/auth/auth.service.spec.ts` (9 tests) — unverified-login
+  denial, failed-attempt threshold lockout, active-lock rejection without
+  password verification, lock-expiry attempt reset, successful-login reset,
+  resend token invalidation/email/audit, generic resend responses for
+  verified/unknown accounts, and lockout clearing on email verification and
+  password reset.
 - `apps/api/src/modules/payroll/payroll.calculator.spec.ts` — Decimal payroll
   calculations, earnings/deductions, proration, overtime, tax policy, rounding.
 - `apps/api/src/modules/documents/file-validation.spec.ts` — valid/invalid
@@ -83,6 +90,9 @@ are retained as prior evidence.
 5. `apps/web/e2e/offboarding.spec.ts` — owner adds a linked final-settlement
    adjustment in the offboarding detail dialog, verifies the displayed row, then
    deletes it and confirms removal.
+6. `apps/web/e2e/auth-security.spec.ts` — login page shows `EMAIL_NOT_VERIFIED`,
+   exposes the resend-verification action, and confirms the generic success
+   toast/call (API responses intercepted; backend behavior verified live).
 
 ## Manual functional QA (executed against live API on 2026-12-26)
 
@@ -111,6 +121,11 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
 
 - Unauthenticated requests to protected endpoints → `401`.
 - Invalid login → `401 INVALID_CREDENTIALS` with generic message.
+- Unverified login → `403 EMAIL_NOT_VERIFIED`; resend invalidates the prior
+  unused token (`400 INVALID_TOKEN`); fifth failed attempt and locked login →
+  `429 ACCOUNT_LOCKED`; verification clears lockout and allows login.
+- Verified-account resend returns generic `200 {sent:true}`; unknown-account
+  login remains generic `401 INVALID_CREDENTIALS`.
 - Duplicate attendance active session → `409 ACTIVE_ATTENDANCE_EXISTS`.
 - Payroll run duplicate active period / invalid transitions guarded by state
   machine (covered by service checks; not all branches have automated tests).
@@ -130,10 +145,12 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
   scripts (not checked into the repository). New scheduled-job/plan-limit/metrics
   tests use Prisma mocks/unit fakes rather than a live database suite. See
   `KNOWN_ISSUES.md`.
-- Only 6 Playwright tests (4 smoke + 2 offboarding) cover a subset of the 22
-  required E2E workflows; the remaining workflows were exercised at API level.
-  CSP is asserted on `/login`; browser console CSP-violation collection across
-  every page is not automated.
+- Only 7 Playwright tests (4 smoke + 2 offboarding + 1 auth-security) cover a
+  subset of the 22 required E2E workflows; the remaining workflows were
+  exercised at API level. The auth-security UI test intercepts API responses;
+  backend lockout/verification/resend behavior was verified live. CSP is
+  asserted on `/login`; browser console CSP-violation collection across every
+  page is not automated.
 - Scheduled jobs unit tests cover per-tenant lock skipping, accrual idempotency,
   absence filtering/notifications, and retention failure handling; the live
   worker smoke ran against local existing data where absence detection examined

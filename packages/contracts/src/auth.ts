@@ -51,6 +51,7 @@ export const acceptInvitationSchema = z.object({
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 export const forgotPasswordSchema = z.object({ email: emailSchema });
+export const resendVerificationSchema = z.object({ email: emailSchema });
 export const resetPasswordSchema = z.object({
   token: z.string().min(20),
   password: passwordSchema,

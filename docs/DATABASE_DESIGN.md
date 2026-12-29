@@ -150,11 +150,13 @@ Detailed entities follow by domain. Every tenant-owned table also carries
 | status | user_status | `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DISABLED` |
 | email_verified_at | timestamptz | nullable |
 | last_login_at | timestamptz | nullable |
-| failed_login_count | integer | default 0 |
-| locked_until | timestamptz | nullable |
+| failedLoginAttempts | integer | not null, default 0 (Prisma/DB column name) |
+| lockedUntil | timestamptz | nullable (Prisma/DB column name) |
 | created_at, updated_at, deleted_at | timestamptz | |
 
-Indexes: unique `email`; `(status)`; partial `(locked_until)` where not null.
+Indexes: unique `email`; `(status)`. The auth lockout fields are added by
+migration `20261229000000_auth_login_security`; lockout checks use the unique
+email lookup, so no separate `lockedUntil` index is required.
 
 ### `permissions` (global catalog, seeded)
 

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
+import { AUTH_LOCKOUT_MINUTES, AUTH_MAX_FAILED_LOGIN_ATTEMPTS } from "@hrms/config";
 import {
   rolePermissionMap,
   roleScopeMap,
@@ -10,7 +11,7 @@ import {
 import { AuditService } from "../../common/audit.service";
 import { currentRequest } from "../../common/context/request-context";
 import { CryptoService } from "../../common/crypto.service";
-import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../common/errors";
+import { badRequest, conflict, forbidden, notFound, tooManyRequests, unauthorized } from "../../common/errors";
 import { NumberSequenceService } from "../../common/number-sequence.service";
 import { OutboxService } from "../../common/outbox.service";
 import { PrismaService } from "../../common/prisma/prisma.service";
@@ -23,6 +24,7 @@ import type {
   ForgotPasswordDto,
   LoginDto,
   RegisterCompanyDto,
+  ResendVerificationDto,
   ResetPasswordDto,
   SelectTenantDto,
   UpdateProfileDto,
@@ -73,6 +75,22 @@ export class AuthService {
     return this.config.get<string>("APP_URL") ?? "http://localhost:3000";
   }
 
+  private positiveInt(value: string | undefined, fallback: number): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+  }
+
+  private get maxFailedLoginAttempts(): number {
+    return this.positiveInt(
+      this.config.get<string>("AUTH_MAX_FAILED_LOGIN_ATTEMPTS"),
+      AUTH_MAX_FAILED_LOGIN_ATTEMPTS,
+    );
+  }
+
+  private get lockoutMinutes(): number {
+    return this.positiveInt(this.config.get<string>("AUTH_LOCKOUT_MINUTES"), AUTH_LOCKOUT_MINUTES);
+  }
+
   private requestMeta(): { ipAddress: string | null; userAgent: string | null } {
     const req = currentRequest();
     const forwarded = req?.headers["x-forwarded-for"];
@@ -99,6 +117,9 @@ export class AuthService {
         throw unauthorized("MEMBERSHIP_INACTIVE", "Your membership is not active");
       }
       if (!account || account.status !== "ACTIVE") throw unauthorized("ACCOUNT_INACTIVE", "Your account is not active");
+      if (!account.emailVerifiedAt) {
+        throw forbidden("EMAIL_NOT_VERIFIED", "Verify your email address before signing in");
+      }
       const issued = await this.session.issueSession(tx, tenantId, userId, membershipId, meta);
       await tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
       const context = await this.session.buildAuthContext(tx, userId, tenantId, membershipId);
@@ -300,8 +321,42 @@ export class AuthService {
     if (!account || account.status !== "ACTIVE") {
       throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
     }
+    const now = new Date();
+    if (account.lockedUntil && account.lockedUntil.getTime() > now.getTime()) {
+      const retryMinutes = Math.max(1, Math.ceil((account.lockedUntil.getTime() - now.getTime()) / 60_000));
+      throw tooManyRequests(
+        "ACCOUNT_LOCKED",
+        `Too many failed sign-in attempts. Try again in ${retryMinutes} minute${retryMinutes === 1 ? "" : "s"}.`,
+      );
+    }
     const valid = await this.crypto.verifyPassword(account.passwordHash, input.password);
-    if (!valid) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
+    if (!valid) {
+      const attempts = (account.lockedUntil ? 0 : account.failedLoginAttempts) + 1;
+      const shouldLock = attempts >= this.maxFailedLoginAttempts;
+      await this.prisma.user.update({
+        where: { id: account.id },
+        data: {
+          failedLoginAttempts: attempts,
+          lockedUntil: shouldLock ? new Date(now.getTime() + this.lockoutMinutes * 60_000) : null,
+        },
+      });
+      if (shouldLock) {
+        throw tooManyRequests(
+          "ACCOUNT_LOCKED",
+          `Too many failed sign-in attempts. Account locked for ${this.lockoutMinutes} minute${this.lockoutMinutes === 1 ? "" : "s"}.`,
+        );
+      }
+      throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
+    }
+    if (account.failedLoginAttempts !== 0 || account.lockedUntil) {
+      await this.prisma.user.update({
+        where: { id: account.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
+    }
+    if (!account.emailVerifiedAt) {
+      throw forbidden("EMAIL_NOT_VERIFIED", "Verify your email address before signing in");
+    }
 
     let rows = await this.lookupMemberships(account.email);
     if (input.tenantSlug) rows = rows.filter((row) => row.tenant_slug === input.tenantSlug);
@@ -432,7 +487,10 @@ export class AuthService {
       }
       const now = new Date();
       await tx.verificationToken.update({ where: { id: token.id }, data: { usedAt: now } });
-      await tx.user.update({ where: { id: token.userId }, data: { emailVerifiedAt: now } });
+      await tx.user.update({
+        where: { id: token.userId },
+        data: { emailVerifiedAt: now, failedLoginAttempts: 0, lockedUntil: null },
+      });
       await this.audit.record(tx, {
         tenantId,
         action: "auth.email_verified",
@@ -489,6 +547,51 @@ export class AuthService {
     return { sent: true, resetToken: this.isProduction ? undefined : token };
   }
 
+  async resendVerification(input: ResendVerificationDto): Promise<{ sent: true; verificationToken?: string }> {
+    const account = await this.prisma.user.findUnique({ where: { email: input.email } });
+    if (!account || account.status !== "ACTIVE" || account.emailVerifiedAt) return { sent: true };
+    const rows = await this.lookupMemberships(account.email);
+    const chosen = rows[0];
+    if (!chosen) return { sent: true };
+    const token = this.crypto.generateOpaqueToken(chosen.tenant_id);
+    const tokenHash = sha256Hex(token);
+    await this.tenantPrisma.run(chosen.tenant_id, async (tx) => {
+      await tx.verificationToken.updateMany({
+        where: { userId: account.id, type: "EMAIL_VERIFICATION", usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      await tx.verificationToken.create({
+        data: {
+          tenantId: chosen.tenant_id,
+          userId: account.id,
+          type: "EMAIL_VERIFICATION",
+          tokenHash,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      const link = `${this.appUrl}/verify-email?token=${token}`;
+      await this.outbox.emit(tx, {
+        tenantId: chosen.tenant_id,
+        aggregateType: "user",
+        aggregateId: account.id,
+        eventType: "EMAIL_SEND",
+        payload: {
+          to: account.email,
+          subject: "Verify your HRMS account",
+          text: `Verify your email address: ${link}`,
+        },
+      });
+      await this.audit.record(tx, {
+        tenantId: chosen.tenant_id,
+        action: "auth.verification_requested",
+        entityType: "User",
+        entityId: account.id,
+        actorUserId: account.id,
+      });
+    });
+    return { sent: true, verificationToken: this.isProduction ? undefined : token };
+  }
+
   async resetPassword(input: ResetPasswordDto): Promise<{ reset: true }> {
     const tenantId = this.crypto.tenantIdFromToken(input.token);
     if (!tenantId) throw badRequest("INVALID_TOKEN", "Reset token is invalid");
@@ -501,7 +604,10 @@ export class AuthService {
       }
       const now = new Date();
       await tx.verificationToken.update({ where: { id: token.id }, data: { usedAt: now } });
-      await tx.user.update({ where: { id: token.userId }, data: { passwordHash } });
+      await tx.user.update({
+        where: { id: token.userId },
+        data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+      });
       const sessions = await tx.session.findMany({
         where: { userId: token.userId, tenantId, revokedAt: null },
         select: { id: true },

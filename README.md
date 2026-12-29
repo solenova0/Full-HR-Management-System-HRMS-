@@ -12,20 +12,25 @@ validation.** No Critical/High defects were found in the baseline QA pass; the
 2026-12-27 hardening pass added scheduled jobs, plan-limit enforcement,
 Prometheus metrics, and nonce-based CSP/security headers. The 2026-12-28
 offboarding passes added exit-interview records, clearance tracking, and manual
-final-settlement payroll adjustments linked to offboarding. Remaining
-Medium/Low items are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
-The authoritative SRS was never supplied, so SRS-specific mapping remains
+final-settlement payroll adjustments linked to offboarding. The 2026-12-29 auth
+hardening pass enforces email verification at login, adds per-account lockout
+(5 failed attempts / 15 minutes by default, configurable via
+`AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_LOCKOUT_MINUTES`), and adds a
+resend-verification endpoint and login UI action. Remaining Medium/Low items
+are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The
+authoritative SRS was never supplied, so SRS-specific mapping remains
 `BLOCKED` (the master prompt and design docs are the working baseline).
 
-- Build, lint, typecheck, unit tests (API 53 / web 15), Playwright E2E (6/6),
-  fresh migration deploy, Prisma validate, and live exit-interview and
-  final-settlement checks passed on 2026-12-28. Production dependency audit,
-  Compose config, worker scheduled-job smoke, metrics/plan-limit/CSP live checks,
-  and CSP-active E2E passed on 2026-12-27. Baseline Gitleaks scan and
-  backup/restore drill passed on 2026-12-26.
+- Build, lint, typecheck, unit tests (API 62 / web 15), Playwright E2E (7/7),
+  fresh four-migration deploy, Prisma validate, and live auth login-security,
+  exit-interview, and final-settlement checks passed on 2026-12-29.
+  Production dependency audit, Compose config, worker scheduled-job smoke,
+  metrics/plan-limit/CSP live checks, and CSP-active E2E passed on 2026-12-27.
+  Baseline Gitleaks scan and backup/restore drill passed on 2026-12-26.
 - Core workflows verified live: registration, invitations, auth/RBAC/tenant
-  isolation, employees, attendance, leave, payroll (separation of duties,
-  finalize, payslips, linked adjustments), recruitment/hire,
+  isolation (including email-verification gate, resend invalidation, and
+  per-account lockout), employees, attendance, leave, payroll (separation of
+  duties, finalize, payslips, linked adjustments), recruitment/hire,
   onboarding/offboarding (including exit interviews and manual final-settlement
   adjustments), performance, training, documents, reports, notifications,
   settings, billing plans, audit.
@@ -153,6 +158,10 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
   `DOCUMENT_RETENTION_DAYS` (see `docs/DEPLOYMENT.md`).
 - **Security headers:** nonce-based CSP from `apps/web/src/proxy.ts`; Caddy adds
   Permissions-Policy and HTTPS-only HSTS.
+- **Login security:** unverified accounts cannot sign in; failed logins lock
+  the account after `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` (default 5) for
+  `AUTH_LOCKOUT_MINUTES` (default 15); verification and password reset clear
+  lockout state; `POST /auth/resend-verification` and the login UI resend links.
 - **CI/CD:** `.github/workflows/ci.yml` (quality + E2E),
   `.github/workflows/docker.yml` (API/web image builds, GHCR push),
   `.github/workflows/security.yml` (production audit + Gitleaks).
@@ -183,10 +192,9 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 2. Execute CI workflows in GitHub Actions and deploy to a staging environment
    with managed PostgreSQL/Redis/S3/SMTP and a TLS domain; run a restore drill.
 3. Address or formally accept remaining Medium/Low items in
-   `docs/KNOWN_ISSUES.md` (malware scanning, MFA/email-verification enforcement
-   and per-account lockout, external Prometheus/Grafana/alerting and log
-   shipping, periodic automated backup verification, expanded automated
-   integration/security/concurrency suites).
+   `docs/KNOWN_ISSUES.md` (malware scanning, MFA, external
+   Prometheus/Grafana/alerting and log shipping, periodic automated backup
+   verification, expanded automated integration/security/concurrency suites).
 
 No secrets or production credentials belong in this repository. Use
 `.env.example` placeholders and a secret manager in deployed environments.

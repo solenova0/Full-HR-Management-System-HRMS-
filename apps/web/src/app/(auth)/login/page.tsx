@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { loginSchema } from "@hrms/contracts";
-import { api, errorMessage, fieldErrors } from "@/lib/api/client";
+import { api, ApiError, errorMessage, fieldErrors } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
 import { TENANT_SELECTION_STORAGE_KEY, type AuthSessionData, type TenantSelectionData } from "@/lib/auth/types";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,8 @@ export default function LoginPage() {
   const [tenantSlug, setTenantSlug] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = React.useState(false);
+  const [resending, setResending] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -30,6 +32,7 @@ export default function LoginPage() {
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    setNeedsVerification(false);
     setErrors({});
     const parsed = loginSchema.safeParse({
       email,
@@ -60,9 +63,33 @@ export default function LoginPage() {
     } catch (error) {
       const mapped = fieldErrors(error);
       setErrors(mapped);
+      setNeedsVerification(error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED");
       if (Object.keys(mapped).length === 0) setFormError(errorMessage(error));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const onResendVerification = async () => {
+    if (!email.trim()) {
+      setErrors((current) => ({ ...current, email: "Enter your work email first" }));
+      return;
+    }
+    setResending(true);
+    try {
+      const res = await api.post<{ data: { sent: true; verificationToken?: string } }>("/auth/resend-verification", {
+        email: email.trim(),
+      });
+      if (res.data.verificationToken) {
+        toast.success("Verification link sent");
+        router.push(`/verify-email?token=${encodeURIComponent(res.data.verificationToken)}`);
+      } else {
+        toast.success("If that account needs verification, a new link has been sent.");
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -106,8 +133,18 @@ export default function LoginPage() {
             />
           </FormRow>
           {formError ? (
-            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {formError}
+            <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <p>{formError}</p>
+              {needsVerification ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="outline" size="sm" onClick={onResendVerification} disabled={resending || busy}>
+                    {resending ? "Sending…" : "Resend verification email"}
+                  </Button>
+                  <Link href="/verify-email" className="font-medium hover:underline">
+                    Enter a verification token
+                  </Link>
+                </div>
+              ) : null}
             </div>
           ) : null}
           <div className="flex items-center justify-between text-sm">

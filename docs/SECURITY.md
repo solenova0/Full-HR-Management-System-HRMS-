@@ -1,7 +1,7 @@
 # Security
 
 This document records the implemented security controls, verification results,
-and residual risks for the HRMS. It reflects the code as of 2026-12-27.
+and residual risks for the HRMS. It reflects the code as of 2026-12-29.
 
 ## Architecture and trust boundaries
 
@@ -30,16 +30,15 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-27.
 | Refresh token | Opaque random token stored hashed (`sha256`) in `refresh_tokens`; delivered in `HttpOnly`, `SameSite=Lax`, path-scoped `hrms_refresh` cookie |
 | Rotation and reuse detection | `POST /auth/refresh` rotates the refresh token; reuse of a revoked/rotated token revokes the token family/session |
 | CSRF | `hrms_csrf` cookie + `X-CSRF-Token` header (timing-safe comparison) required on `/auth/refresh` and `/auth/logout`; CORS restricts credentialed origins |
-| Brute force | Per-IP rate limits on auth endpoints (login 60/5 min, register 30/10 min, forgot-password 20/10 min, etc.) via Redis with in-memory fallback |
+| Brute force | Per-IP rate limits on auth endpoints (login 60/5 min, register 30/10 min, resend-verification/forgot-password 20/10 min, etc.) via Redis with in-memory fallback, plus per-account failed-login lockout (5 attempts / 15 minutes by default; `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_LOCKOUT_MINUTES`) |
 | Sessions | Server-side `sessions` records, logout revocation, revocation on password reset/change and suspension |
-| Email verification / password reset | Single-use hashed opaque tokens with expiry (24h / 1h); dev-only tokens returned in response when `NODE_ENV !== production` |
-| Multi-tenant login | Selection token issued after password check when one email maps to multiple tenants |
+| Email verification / password reset | Single-use hashed opaque tokens with expiry (24h / 1h); login requires `emailVerifiedAt`; `POST /auth/resend-verification` invalidates prior unused verification tokens and sends a fresh link; dev-only tokens returned in response when `NODE_ENV !== production` |
+| Account lockout lifecycle | Failed password attempts increment per account; reaching the threshold returns `429 ACCOUNT_LOCKED` until expiry; successful password login, email verification, and password reset clear failed-attempt/lockout state |
+| Multi-tenant login | Selection token issued after password and email-verification checks when one email maps to multiple tenants |
 | Tenant suspension | Inactive tenant/membership/account checks on session validation/refresh |
 
 ### Known limitations
 
-- Login does not enforce `emailVerifiedAt` (verification is recorded but not a
-  login gate) and has no per-account lockout beyond IP rate limiting.
 - Tokens are returned in development responses (`verificationToken`,
   `resetToken`, `invitationToken`) to make local testing possible; production
   mode omits them. Never run production with `NODE_ENV` other than `production`.
@@ -125,8 +124,7 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-27.
   is not routed by the default Caddy config. No bundled Prometheus/Grafana,
   alerting, or structured log shipping; configure external monitoring and log
   aggregation for production.
-- Login still does not enforce `emailVerifiedAt`, has no per-account lockout
-  beyond IP rate limiting, and has no MFA (see Authentication limitations).
+- MFA has not yet been implemented (see Authentication limitations).
 
 ## Audit and logging
 
@@ -137,6 +135,30 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-27.
 - Request correlation uses `X-Request-ID`; errors include `requestId`.
 - Passwords/tokens/secrets are not logged. Structured logging is minimal Nest
   logger output; shipping to a centralized log stack is an operational task.
+
+## Verification performed (2026-12-29 auth security pass)
+
+- `apps/api/src/modules/auth/auth.service.spec.ts` added 9 unit tests covering
+  unverified-login denial, threshold lockout, active lock rejection without
+  password verification, lock-expiry attempt reset, successful-login reset,
+  resend token invalidation/email/audit, generic verified/unknown resend
+  responses, and lockout clearing on verification/password reset.
+- Live fresh-tenant flow against the API: register `201`; unverified login
+  `403 EMAIL_NOT_VERIFIED`; resend `200` (new dev token) and old token then
+  `400 INVALID_TOKEN`; four wrong passwords `401 INVALID_CREDENTIALS` and fifth
+  plus subsequent correct password `429 ACCOUNT_LOCKED`; verifying the new token
+  `200`; login after verification `200` with access token; DB row confirmed
+  `emailVerifiedAt` set with `failedLoginAttempts=0`, `lockedUntil=NULL`;
+  audit contained `auth.verification_requested` and `auth.email_verified`.
+  Throwaway QA tenant/user were removed.
+- Live verified-account resend returned generic `200 {sent:true}` without
+  creating tokens; unknown-email login returned generic `401`; seeded demo
+  `POST /auth/logout` with CSRF returned `200 {loggedOut:true}`.
+- Playwright `e2e/auth-security.spec.ts` verified the login resend UI flow with
+  intercepted API responses; full E2E suite passed 7/7.
+- Fresh four-migration deploy on scratch DB `hrms_auth_scratch` confirmed
+  `users.failedLoginAttempts` (integer, not null, default 0) and
+  `users.lockedUntil` (nullable timestamp); scratch DB dropped.
 
 ## Verification performed (2026-12-27 hardening pass)
 

@@ -426,8 +426,17 @@ Company registration creates, in one transaction:
 ### Login and tenant selection
 
 - `POST /auth/login` verifies email/password with generic failure messages and
-  rate limiting. If the user has one active membership, a session is created for
-  it. If multiple memberships exist and no tenant was selected, the response
+  rate limiting. Failed passwords increment per-account attempts; reaching
+  `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` (default 5) locks the account until
+  `lockedUntil` (`AUTH_LOCKOUT_MINUTES`, default 15) and returns
+  `429 ACCOUNT_LOCKED`. Successful login, email verification, and password reset
+  clear failed-attempt/lockout state.
+- Login requires `emailVerifiedAt` (checked before tenant-selection token issue
+  and in `completeLogin`); unverified accounts receive `403 EMAIL_NOT_VERIFIED`.
+  `POST /auth/resend-verification` invalidates prior unused verification tokens,
+  creates a fresh 24-hour token, emits the email outbox event, and returns a
+  generic response. If the user has one active membership, a session is created
+  for it. If multiple memberships exist and no tenant was selected, the response
   returns selectable memberships and a short-lived tenant-selection token; the
   client calls `POST /auth/select-tenant` to create the tenant-bound session.
 - Suspended users, memberships, or tenants cannot log in or refresh.
@@ -554,7 +563,7 @@ Permissions answer "what action"; scope answers "on which records".
 
 | Area | Representative endpoints |
 |---|---|
-| Auth | `/auth/register-company`, `/auth/login`, `/auth/select-tenant`, `/auth/refresh`, `/auth/logout`, `/auth/verify-email`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invitation`, `/auth/me` |
+| Auth | `/auth/register-company`, `/auth/login`, `/auth/select-tenant`, `/auth/refresh`, `/auth/logout`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invitation`, `/auth/me` |
 | Tenants/Settings | `/tenants/current`, `/settings`, `/settings/organization` |
 | Members/Roles | `/members`, `/invitations`, `/roles`, `/permissions`, `/roles/:id/permissions` |
 | Organization | `/departments`, `/positions`, `/locations`, `/holidays` |
@@ -796,7 +805,7 @@ configurable so rules are data/version-driven rather than hardcoded.
 
 | Area | Control |
 |---|---|
-| Authentication | Argon2id; generic login errors; rate limits; session binding; refresh rotation with reuse detection; immediate revocation. |
+| Authentication | Argon2id; generic login errors; IP rate limits; per-account failed-login lockout; enforced email verification with resend; session binding; refresh rotation with reuse detection; immediate revocation. |
 | Authorization | Backend permission guards; resource-level policy checks; data scopes; field-level projection; no frontend-only security. |
 | Tenant isolation | JWT tenant binding; repository scoping; forced RLS; transaction-local tenant setting; isolation test suite. |
 | Input | Zod validation on every endpoint; whitelisting; bounded pagination; no `any`; strict TypeScript. |
