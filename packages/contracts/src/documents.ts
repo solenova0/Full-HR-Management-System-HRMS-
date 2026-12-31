@@ -12,6 +12,8 @@ export const documentCategories = [
   "OTHER",
 ] as const;
 export const documentVisibilities = ["PRIVATE", "MANAGERS", "HR", "TENANT"] as const;
+export const documentStatuses = ["ACTIVE", "ARCHIVED", "QUARANTINED"] as const;
+export const documentScanStatuses = ["PENDING", "CLEAN", "INFECTED", "FAILED", "SKIPPED"] as const;
 
 export const updateDocumentSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
@@ -25,7 +27,8 @@ export const documentListQuerySchema = paginationQuerySchema.extend({
   employeeId: idSchema.optional(),
   category: z.enum(documentCategories).optional(),
   visibility: z.enum(documentVisibilities).optional(),
-  status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  status: z.enum(documentStatuses).optional(),
+  scanStatus: z.enum(documentScanStatuses).optional(),
 });
 
 export const notificationCategories = [
