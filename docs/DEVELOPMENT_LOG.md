@@ -529,3 +529,54 @@ CSP/security headers. No Prisma schema migration was required.
   verification.
 - Refresh README and final QA/test evidence; commit remaining changes, then push
   to `origin main`.
+
+---
+
+## 2026-12-31 — Malware Scanning and Quarantine (KI-003)
+
+**State:** Implementation complete and unit-tested; documentation updated.
+
+### Actions
+
+- Added scanner configuration (`MALWARE_SCANNER` default `builtin`, ClamAV
+  host/port/timeout, `MALWARE_SCAN_FAIL_CLOSED` default true) to config,
+  `.env.example`, and Compose env.
+- Added `DocumentStatus.QUARANTINED`, `DocumentScanStatus`, `scanStatus`,
+  `scanDetail`, `scannedAt` and migration `20261231010000_document_malware_scan`;
+  expanded shared document status/scan-status contracts and list filters.
+- Implemented built-in heuristic scanner (EICAR, executable headers, PDF active
+  content, OOXML macros), ClamAV INSTREAM client, and `MalwareScannerService`
+  mode/fail-closed handling.
+- Integrated scanning into upload: clean uploads stored normally; infected
+  uploads stored under `quarantine/` as `QUARANTINED`/`INFECTED` with
+  `document.quarantined` audit; fail-closed rejects unscannable uploads with
+  `422 MALWARE_SCAN_FAILED`; downloads of quarantined files return `403
+  DOCUMENT_QUARANTINED` without access logs.
+- Added document scan status column/filter, quarantined download disablement,
+  and toast handling in the web document library; added status badge tones.
+- Updated API, security, architecture, database design, traceability, and known
+  issues documentation.
+
+### Decisions
+
+- Scan synchronously during upload so no file is persisted without a recorded
+  scan outcome; default to fail-closed.
+- Quarantine files in private storage under a distinct prefix rather than
+  deleting them immediately, preserving evidence for administrators while
+  blocking downloads.
+- Keep a zero-dependency built-in heuristic scanner for local/default
+  deployments and support ClamAV via INSTREAM for stronger detection.
+
+### Findings
+
+- `pnpm --filter @hrms/api exec jest src/modules/documents --runInBand` passed:
+  5 suites / 21 tests. Web utils Vitest passed (5 tests); API/web typecheck and
+  Prisma validate passed.
+- Live ClamAV daemon, malicious live upload, and MinIO quarantine layout were
+  not exercised; E2E not re-run (local services not running).
+
+### Next
+
+- Implement KI-002 automated backup restore verification.
+- Refresh README/final QA evidence and run full build/lint/test checks before
+  pushing.

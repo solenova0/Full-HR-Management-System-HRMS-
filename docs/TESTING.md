@@ -1,9 +1,10 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-31 for the MFA implementation pass (targeted auth
-Jest suite 3 suites/30 tests, config/contracts build, API and web typecheck;
-E2E not re-run because local services were not running). Full build/lint/test/
-E2E evidence below is from 2026-12-29 (local development environment; Node
+**Last executed:** 2026-12-31 for the MFA and malware-scanning passes
+(targeted auth Jest 3 suites/30 tests, documents Jest 5 suites/21 tests, web
+utils Vitest 5 tests, config/contracts build, API and web typecheck; E2E not
+re-run because local services were not running). Full build/lint/test/E2E
+evidence below is from 2026-12-29 (local development environment; Node
 26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432, Redis
 `hrms-redis` on 56379); the OFF-003 final-settlement pass, OFF-002
 exit-interviews pass, 2026-12-27 hardening pass, and baseline 2026-12-26 QA
@@ -19,9 +20,11 @@ rows are retained as prior evidence.
 | `pnpm test` | Jest API + Vitest web | Passed on 2026-12-29: API 11 suites / 62 tests, web 4 files / 15 tests (77 total) |
 | `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1) |
 | MFA auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2026-12-31: 3 suites / 30 tests (`auth.service.spec.ts`, `mfa.service.spec.ts`, `totp.spec.ts`) |
-| MFA typechecks | config/contracts build then `pnpm --filter @hrms/api typecheck`, `pnpm --filter @hrms/web typecheck` | Passed 2026-12-31 |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-29 with `User.failedLoginAttempts`/`lockedUntil`; MFA migration added 2026-12-31 (re-run required with next QA pass) |
-| Fresh migration deploy | Five migrations applied to scratch DB | Passed with four migrations through `20261229000000_auth_login_security` on 2026-12-29; MFA migration `20261231000000_mfa` added 2026-12-31 and not yet deployed to a scratch DB (prior 3-migration off003 scratch pass on 2026-12-28) |
+| Documents malware scan unit suite | `pnpm --filter @hrms/api exec jest src/modules/documents --runInBand` | Passed 2026-12-31: 5 suites / 21 tests (file validation 2, heuristics 5, ClamAV client 4, scanner service 4, documents service 6) |
+| Web utils | `pnpm --filter @hrms/web exec vitest run src/lib/utils.test.ts` | Passed 2026-12-31: 5 tests including scan/status badge tones |
+| MFA/malware typechecks | config/contracts build then `pnpm --filter @hrms/api typecheck`, `pnpm --filter @hrms/web typecheck` | Passed 2026-12-31 |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) 2026-12-31 after adding `DocumentScanStatus` and quarantine fields |
+| Fresh migration deploy | Six migrations now present | Passed with four migrations through `20261229000000_auth_login_security` on 2026-12-29; MFA (`20261231000000_mfa`) and document malware scan (`20261231010000_document_malware_scan`) migrations added 2026-12-31 and not yet deployed to a scratch DB (prior 3-migration off003 scratch pass on 2026-12-28) |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
@@ -40,6 +43,19 @@ rows are retained as prior evidence.
 
 ### Unit tests
 
+- `apps/api/src/modules/documents/malware/heuristic-scanner.spec.ts` (5 tests) —
+  clean documents, EICAR, ELF/PE/Mach-O headers, PDF active content, OOXML VBA
+  macros.
+- `apps/api/src/modules/documents/malware/clamav-client.spec.ts` (4 tests) —
+  INSTREAM framing against a mock TCP daemon, CLEAN/INFECTED parsing, malformed/
+  oversized/premature-close failures, timeout and connection refusal.
+- `apps/api/src/modules/documents/malware/malware-scanner.service.spec.ts`
+  (4 tests) — default builtin mode, disabled/unknown fallback, fail-closed
+  parsing, unreachable ClamAV failure.
+- `apps/api/src/modules/documents/documents.service.spec.ts` (6 tests) — clean
+  upload storage/audit, infected quarantine prefix + `QUARANTINED`/`INFECTED`
+  + audit, fail-closed rejection without storage, fail-open `FAILED`, quarantined
+  download block without access log, clean download with access log.
 - `apps/api/src/modules/auth/totp.spec.ts` (5 tests) — base32 round-trip, RFC
   6238/4226 TOTP vectors, invalid base32 handling, and otpauth URI generation.
 - `apps/api/src/modules/auth/mfa.service.spec.ts` (10 tests) — enrollment
@@ -159,6 +175,9 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
   scripts (not checked into the repository). New scheduled-job/plan-limit/metrics
   tests use Prisma mocks/unit fakes rather than a live database suite. See
   `KNOWN_ISSUES.md`.
+- Malware scanning has unit coverage only; no live upload of a malicious sample
+  or live ClamAV daemon run was performed, and quarantine storage layout was
+  not exercised against MinIO.
 - Only 7 Playwright tests (4 smoke + 2 offboarding + 1 auth-security) cover a
   subset of the 22 required E2E workflows; the remaining workflows were
   exercised at API level. The auth-security UI test intercepts API responses;
