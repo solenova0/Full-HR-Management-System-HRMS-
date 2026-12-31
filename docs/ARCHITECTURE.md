@@ -435,10 +435,20 @@ Company registration creates, in one transaction:
   and in `completeLogin`); unverified accounts receive `403 EMAIL_NOT_VERIFIED`.
   `POST /auth/resend-verification` invalidates prior unused verification tokens,
   creates a fresh 24-hour token, emits the email outbox event, and returns a
-  generic response. If the user has one active membership, a session is created
-  for it. If multiple memberships exist and no tenant was selected, the response
-  returns selectable memberships and a short-lived tenant-selection token; the
-  client calls `POST /auth/select-tenant` to create the tenant-bound session.
+  generic response.
+- Users with MFA enabled receive a short-lived `mfa_challenge` JWT (default 300s)
+  instead of a session. `POST /auth/mfa/verify` verifies a TOTP code (RFC 6238,
+  30s step, ±1 window, replay-safe via `mfaLastUsedStep`) or a one-time recovery
+  code and then proceeds to tenant resolution/session creation; failed MFA
+  attempts share the account lockout threshold. Enrollment requires confirming a
+  live code; secrets are encrypted at rest and recovery codes are stored hashed.
+  Management endpoints (`/auth/mfa/status`, `enroll`, `confirm`, `disable`,
+  `recovery-codes/regenerate`) are authenticated; disable and regeneration
+  require current password plus a second factor.
+- If the user has one active membership, a session is created for it. If
+  multiple memberships exist and no tenant was selected, the response returns
+  selectable memberships and a short-lived tenant-selection token; the client
+  calls `POST /auth/select-tenant` to create the tenant-bound session.
 - Suspended users, memberships, or tenants cannot log in or refresh.
 
 ### Tokens
@@ -448,6 +458,7 @@ Company registration creates, in one transaction:
 | Access | JWT (HS256 or ES256) | 15 minutes | Web memory only (never localStorage) | Claims: `sub`, `sid`, `tid`, `mid`, `typ=access`, `iss`, `aud`, `iat`, `exp`. |
 | Refresh | Opaque 256-bit random | 7–30 days (configurable) | HttpOnly, Secure, SameSite=Lax cookie scoped to `/api/v1/auth`; hashed in `sessions` | Rotated on every refresh; token family tracked. |
 | CSRF | Random token | Session lifetime | Non-HttpOnly cookie + `X-CSRF-Token` header | Required for cookie-authenticated endpoints (`/auth/refresh`, `/auth/logout`). |
+| MFA challenge | JWT (`type=mfa_challenge`) | 5 minutes (configurable) | Response only, not persisted | Issued after valid password for MFA-enabled accounts; verified with TOTP/recovery code before session issuance. |
 
 - Refresh rotation: presenting an already-rotated token revokes the token family
   and all sessions in that family, writes an audit/security event, and returns
@@ -563,7 +574,7 @@ Permissions answer "what action"; scope answers "on which records".
 
 | Area | Representative endpoints |
 |---|---|
-| Auth | `/auth/register-company`, `/auth/login`, `/auth/select-tenant`, `/auth/refresh`, `/auth/logout`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invitation`, `/auth/me` |
+| Auth | `/auth/register-company`, `/auth/login`, `/auth/mfa/verify`, `/auth/select-tenant`, `/auth/refresh`, `/auth/logout`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invitation`, `/auth/me`, `/auth/mfa/status`, `/auth/mfa/enroll`, `/auth/mfa/confirm`, `/auth/mfa/disable`, `/auth/mfa/recovery-codes/regenerate` |
 | Tenants/Settings | `/tenants/current`, `/settings`, `/settings/organization` |
 | Members/Roles | `/members`, `/invitations`, `/roles`, `/permissions`, `/roles/:id/permissions` |
 | Organization | `/departments`, `/positions`, `/locations`, `/holidays` |
@@ -805,7 +816,7 @@ configurable so rules are data/version-driven rather than hardcoded.
 
 | Area | Control |
 |---|---|
-| Authentication | Argon2id; generic login errors; IP rate limits; per-account failed-login lockout; enforced email verification with resend; session binding; refresh rotation with reuse detection; immediate revocation. |
+| Authentication | Argon2id; generic login errors; IP rate limits; per-account failed-login lockout; enforced email verification with resend; optional TOTP MFA with encrypted secrets, replay protection, and hashed recovery codes; session binding; refresh rotation with reuse detection; immediate revocation. |
 | Authorization | Backend permission guards; resource-level policy checks; data scopes; field-level projection; no frontend-only security. |
 | Tenant isolation | JWT tenant binding; repository scoping; forced RLS; transaction-local tenant setting; isolation test suite. |
 | Input | Zod validation on every endpoint; whitelisting; bounded pagination; no `any`; strict TypeScript. |
@@ -953,7 +964,7 @@ manual review checklist in `docs/SECURITY.md` during Phase 9.
 | File size limits, allowed types, retention periods | Open | Documents phase |
 | Target production platform (VM/Compose vs Kubernetes vs PaaS) | Open | Deployment phase |
 | Multi-currency and localization scope | Open | Payroll/settings design finalization |
-| MFA scope | Not required by master prompt; proposed P2 | Security review |
+| MFA scope | Optional user-level TOTP implemented; tenant policy/WebAuthn/SSO remain future scope | Security review |
 | Whether API and web will be served from one domain | Assumed yes via Caddy | Phase 0 |
 | Team size and calendar constraints | Unknown | Estimate refinement |
 

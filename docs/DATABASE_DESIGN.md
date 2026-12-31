@@ -152,11 +152,19 @@ Detailed entities follow by domain. Every tenant-owned table also carries
 | last_login_at | timestamptz | nullable |
 | failedLoginAttempts | integer | not null, default 0 (Prisma/DB column name) |
 | lockedUntil | timestamptz | nullable (Prisma/DB column name) |
+| mfaEnabled | boolean | not null, default false |
+| mfaSecret | text | nullable; AES-256-GCM encrypted active TOTP secret |
+| mfaPendingSecret | text | nullable; encrypted secret awaiting confirmation |
+| mfaPendingExpiresAt | timestamptz | nullable; 10-minute default enrollment window |
+| mfaBackupCodes | text | nullable; JSON array of SHA-256 hashes of one-time recovery codes |
+| mfaLastUsedStep | integer | nullable; last accepted TOTP time step (replay prevention) |
+| mfaEnabledAt | timestamptz | nullable |
 | created_at, updated_at, deleted_at | timestamptz | |
 
 Indexes: unique `email`; `(status)`. The auth lockout fields are added by
-migration `20261229000000_auth_login_security`; lockout checks use the unique
-email lookup, so no separate `lockedUntil` index is required.
+migration `20261229000000_auth_login_security` and the MFA fields by
+`20261231000000_mfa`; lockout/MFA lookups use the unique email or primary-key
+user lookup, so no additional indexes are required.
 
 ### `permissions` (global catalog, seeded)
 

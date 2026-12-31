@@ -1,7 +1,7 @@
 # Security
 
 This document records the implemented security controls, verification results,
-and residual risks for the HRMS. It reflects the code as of 2026-12-29.
+and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 
 ## Architecture and trust boundaries
 
@@ -33,7 +33,8 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-29.
 | Brute force | Per-IP rate limits on auth endpoints (login 60/5 min, register 30/10 min, resend-verification/forgot-password 20/10 min, etc.) via Redis with in-memory fallback, plus per-account failed-login lockout (5 attempts / 15 minutes by default; `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_LOCKOUT_MINUTES`) |
 | Sessions | Server-side `sessions` records, logout revocation, revocation on password reset/change and suspension |
 | Email verification / password reset | Single-use hashed opaque tokens with expiry (24h / 1h); login requires `emailVerifiedAt`; `POST /auth/resend-verification` invalidates prior unused verification tokens and sends a fresh link; dev-only tokens returned in response when `NODE_ENV !== production` |
-| Account lockout lifecycle | Failed password attempts increment per account; reaching the threshold returns `429 ACCOUNT_LOCKED` until expiry; successful password login, email verification, and password reset clear failed-attempt/lockout state |
+| Account lockout lifecycle | Failed password and MFA-code attempts increment per account; reaching the threshold returns `429 ACCOUNT_LOCKED` until expiry; successful password login, MFA verification, email verification, and password reset clear failed-attempt/lockout state |
+| MFA (TOTP) | Optional per-user TOTP (RFC 6238, SHA-1, 6 digits, 30-second step, ±1 window); enrollment secret stored AES-256-GCM encrypted (`ENCRYPTION_KEY`), confirmed with a live code before activation; login issues a 5-minute MFA challenge JWT instead of a session; used TOTP steps are recorded to block replay; 8 one-time recovery codes issued once and stored as SHA-256 hashes; disable/regenerate require current password plus TOTP or recovery code; all MFA events audited |
 | Multi-tenant login | Selection token issued after password and email-verification checks when one email maps to multiple tenants |
 | Tenant suspension | Inactive tenant/membership/account checks on session validation/refresh |
 
@@ -42,7 +43,7 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-29.
 - Tokens are returned in development responses (`verificationToken`,
   `resetToken`, `invitationToken`) to make local testing possible; production
   mode omits them. Never run production with `NODE_ENV` other than `production`.
-- MFA is not implemented.
+- MFA secrets are encrypted with `ENCRYPTION_KEY`; rotating that key without re-enrollment invalidates existing TOTP enrollments. MFA is optional and per-user; tenant-enforced MFA policy is not implemented.
 
 ## Authorization (RBAC and data scope)
 
@@ -92,8 +93,9 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-29.
   permission/visibility/scope checks and are recorded in
   `document_access_logs`.
 - Cross-tenant document download/access-log requests return `404` (verified).
-- Residual risk: no antivirus/malware scanning or quarantine workflow is
-  implemented; scanning is an optional requirement in the traceability matrix.
+- Residual risk: the built-in malware scanner and optional ClamAV integration
+  are covered separately in the document scanning section (see KI-003 for
+  deployment guidance).
 
 ## Transport, headers, and secrets
 
@@ -124,7 +126,8 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-29.
   is not routed by the default Caddy config. No bundled Prometheus/Grafana,
   alerting, or structured log shipping; configure external monitoring and log
   aggregation for production.
-- MFA has not yet been implemented (see Authentication limitations).
+- MFA is optional per user and not centrally enforced by tenant policy; see
+  Authentication limitations above.
 
 ## Audit and logging
 
@@ -135,6 +138,16 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-29.
 - Request correlation uses `X-Request-ID`; errors include `requestId`.
 - Passwords/tokens/secrets are not logged. Structured logging is minimal Nest
   logger output; shipping to a centralized log stack is an operational task.
+
+## Verification performed (2026-12-31 MFA pass)
+
+- Added RFC 6238/4226 vector tests for TOTP/base32 (`totp.spec.ts`), 11 MFA
+  service unit tests (`mfa.service.spec.ts`), and 6 auth challenge unit tests
+  (login challenge, valid TOTP with replay-step tracking, replay rejection,
+  recovery-code consumption, failed-attempt lockout, expired challenge token).
+- Added a Playwright auth-security test covering the MFA challenge UI step and
+  intercepted verify request; full live enrollment/disable checks remain
+  local/staging validation tasks.
 
 ## Verification performed (2026-12-29 auth security pass)
 

@@ -29,6 +29,15 @@ shared Zod schemas from `packages/contracts`; unknown fields are rejected.
   `AUTH_LOCKOUT_MINUTES`). Locked accounts receive `429 ACCOUNT_LOCKED`;
   successful login, email verification, and password reset clear failed-attempt
   and lockout state. Successful login clears prior failed attempts.
+- Accounts with MFA enabled receive `{ requiresMfa: true, mfaToken, expiresIn }`
+  from `POST /auth/login` instead of a session; complete sign-in with
+  `POST /auth/mfa/verify` using the short-lived `mfaToken` and either a 6-digit
+  TOTP code or a one-time recovery code. Invalid codes return
+  `401 INVALID_MFA_CODE` and count toward the account lockout threshold.
+  Successful verification returns a session or the multi-tenant selection
+  response. Reused TOTP steps are rejected (`MFA_CODE_REUSED` on authenticated
+  re-verification). MFA secrets are stored AES-256-GCM encrypted and recovery
+  codes are stored hashed.
 - Access tokens are never persisted in browser storage; the web client keeps them
   in memory and refreshes with `credentials: "include"`.
 
@@ -37,13 +46,19 @@ shared Zod schemas from `packages/contracts`; unknown fields are rejected.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/auth/register` | Public | Create tenant, owner user/membership/employee, default roles/settings/trial subscription |
-| POST | `/auth/login` | Public | Email/password login; sets refresh + CSRF cookies |
+| POST | `/auth/login` | Public | Email/password login; sets refresh + CSRF cookies or returns an MFA/tenant-selection challenge |
+| POST | `/auth/mfa/verify` | Public + MFA token | Verify a TOTP or recovery code and complete sign-in |
 | POST | `/auth/select-tenant` | Public | Complete multi-tenant login using `tenantSelectionToken` |
 | POST | `/auth/refresh` | Refresh cookie + CSRF | Rotate refresh token and issue new access token |
 | POST | `/auth/logout` | Refresh cookie + CSRF | Revoke current session and clear cookies |
 | GET | `/auth/me` | Bearer | Current user, tenant, roles, permissions, employee link |
 | PATCH | `/auth/me` | Bearer | Update own profile (`firstName`, `lastName`, `phone`, `locale`) |
 | POST | `/auth/change-password` | Bearer | Change password and revoke other sessions |
+| GET | `/auth/mfa/status` | Bearer | Current MFA enabled/pending status and remaining recovery codes |
+| POST | `/auth/mfa/enroll` | Bearer | Generate and store an encrypted pending TOTP secret; returns `secret`, `otpauthUrl`, `expiresAt` |
+| POST | `/auth/mfa/confirm` | Bearer | Confirm a 6-digit TOTP code; enables MFA and returns one-time recovery codes |
+| POST | `/auth/mfa/disable` | Bearer | Disable MFA after verifying current password plus TOTP/recovery code |
+| POST | `/auth/mfa/recovery-codes/regenerate` | Bearer | Replace recovery codes after verifying current password plus TOTP/recovery code |
 | POST | `/auth/verify-email` | Public | Consume single-use email verification token; clears lockout state |
 | POST | `/auth/resend-verification` | Public | Invalidate prior unused verification tokens and send a fresh link (generic response; dev token omitted in production) |
 | POST | `/auth/forgot-password` | Public | Request password reset (generic response) |
