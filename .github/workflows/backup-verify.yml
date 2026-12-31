@@ -1,0 +1,91 @@
+name: Backup verification
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Backup and restore drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hrms
+          POSTGRES_USER: hrms_owner
+          POSTGRES_PASSWORD: hrms_owner_password
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U hrms_owner -d hrms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NODE_VERSION: "22"
+      PNPM_VERSION: "10.34.10"
+      NODE_ENV: test
+      DATABASE_URL: postgresql://hrms_app:hrms_app_password@localhost:55432/hrms?schema=public
+      DIRECT_DATABASE_URL: postgresql://hrms_owner:hrms_owner_password@localhost:55432/hrms?schema=public
+      MIGRATION_DATABASE_URL: postgresql://hrms_owner:hrms_owner_password@localhost:55432/hrms?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-at-least-32-characters-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-at-least-32-characters-long
+      ENCRYPTION_KEY: ci-encryption-key-at-least-32-characters-long
+      COOKIE_SECURE: "false"
+      APP_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000
+      STORAGE_DRIVER: local
+      STORAGE_DIR: ./.data/documents
+      MAIL_TRANSPORT: log
+      PAYROLL_DEFAULT_CURRENCY: USD
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @hrms/api db:generate
+
+      - name: Create runtime database role
+        run: |
+          docker run --rm -i --network host -e PGPASSWORD=hrms_owner_password postgres:17 \
+            psql -h localhost -p 55432 -U hrms_owner -d hrms -v ON_ERROR_STOP=1 \
+            -f - < infra/postgres/init/01-roles.sql
+
+      - name: Apply migrations
+        run: pnpm db:migrate
+
+      - name: Seed demo tenant
+        run: pnpm db:seed
+
+      - name: Create backup and verify restore into scratch database
+        run: |
+          mkdir -p backups
+          docker run --rm --network host \
+            -v "$PWD:/work" -w /work \
+            -e RUN_MODE=direct \
+            -e DIRECT_DATABASE_URL=postgresql://hrms_owner:hrms_owner_password@localhost:55432/hrms \
+            -e BACKUP_DIR=/work/backups \
+            -e VERIFY_DB=hrms_verify \
+            -e VERIFY_MIN_TENANTS=1 \
+            postgres:17 bash -c './infra/scripts/backup.sh && ./infra/scripts/verify-backup.sh'
