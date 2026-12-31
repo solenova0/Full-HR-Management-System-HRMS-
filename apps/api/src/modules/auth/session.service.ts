@@ -2,7 +2,13 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import type { Prisma, Session } from "@prisma/client";
-import { ACCESS_TOKEN_TTL_SECONDS, DEFAULT_CURRENCY, DEFAULT_TIMEZONE, REFRESH_TOKEN_TTL_DAYS } from "@hrms/config";
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  DEFAULT_CURRENCY,
+  DEFAULT_TIMEZONE,
+  MFA_TOKEN_TTL_SECONDS,
+  REFRESH_TOKEN_TTL_DAYS,
+} from "@hrms/config";
 import type { DataScope } from "@hrms/contracts";
 import { highestScope } from "@hrms/contracts";
 import { CryptoService } from "../../common/crypto.service";
@@ -16,6 +22,7 @@ export interface AuthContext {
     lastName: string;
     phone: string | null;
     emailVerified: boolean;
+    mfaEnabled: boolean;
     locale: string;
   };
   tenant: {
@@ -46,6 +53,13 @@ interface TenantSelectionPayload {
   type: "tenant_select";
 }
 
+export interface MfaChallengePayload {
+  sub: string;
+  email: string;
+  tenantSlug?: string;
+  type: "mfa_challenge";
+}
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -68,6 +82,11 @@ export class SessionService {
     return this.refreshTtlDays * 86_400_000;
   }
 
+  get mfaTtlSeconds(): number {
+    const raw = Number(this.config.get<string>("MFA_TOKEN_TTL_SECONDS") ?? MFA_TOKEN_TTL_SECONDS);
+    return Number.isFinite(raw) && raw > 0 ? raw : MFA_TOKEN_TTL_SECONDS;
+  }
+
   async signAccessToken(tenantId: string, userId: string, membershipId: string, sessionId: string): Promise<string> {
     return this.jwt.signAsync(
       { sub: userId, tenantId, membershipId, sid: sessionId, type: "access" },
@@ -85,6 +104,25 @@ export class SessionService {
     try {
       const payload = await this.jwt.verifyAsync<TenantSelectionPayload>(token);
       return payload.type === "tenant_select" && payload.sub && payload.email ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async signMfaChallengeToken(userId: string, email: string, tenantSlug?: string): Promise<string> {
+    const payload: MfaChallengePayload = {
+      sub: userId,
+      email,
+      type: "mfa_challenge",
+      ...(tenantSlug ? { tenantSlug } : {}),
+    };
+    return this.jwt.signAsync(payload, { expiresIn: this.mfaTtlSeconds });
+  }
+
+  async verifyMfaChallengeToken(token: string): Promise<MfaChallengePayload | null> {
+    try {
+      const payload = await this.jwt.verifyAsync<MfaChallengePayload>(token);
+      return payload.type === "mfa_challenge" && payload.sub && payload.email ? payload : null;
     } catch {
       return null;
     }
@@ -178,6 +216,7 @@ export class SessionService {
         lastName: user.lastName,
         phone: user.phone,
         emailVerified: Boolean(user.emailVerifiedAt),
+        mfaEnabled: Boolean(user.mfaEnabled),
         locale: user.locale,
       },
       tenant: {
