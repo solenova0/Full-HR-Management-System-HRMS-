@@ -283,9 +283,28 @@ settlement formulas are not calculated (KI-010).
 | GET | `/documents/:id/download` | `document:read` | Stream file (S3 or local driver); logs access |
 | GET | `/documents/:id/access-logs` | `document:manage` | Access audit trail |
 
-Upload limits: `MAX_UPLOAD_BYTES` (default 10 MiB), allowed MIME types and
-extension checks, magic-byte inspection, randomized storage keys. Optional
-malware scanning is not implemented (see `KNOWN_ISSUES.md`).
+Upload limits: `MAX_UPLOAD_BYTES` (default 10 MiB), allowed MIME types,
+magic-byte inspection, randomized storage keys, and synchronous malware
+scanning (`MALWARE_SCANNER=builtin` default, `clamav`, or `disabled`).
+
+Scan outcomes:
+
+- Clean: `status=ACTIVE`, `scanStatus=CLEAN`, `scannedAt` set, object stored
+  under the normal tenant/document key, audit `document.uploaded`.
+- Infected: object stored under `${tenantId}/quarantine/${docId}/...`,
+  `status=QUARANTINED`, `scanStatus=INFECTED`, `scanDetail` records the threat;
+  audit `document.quarantined`. Downloads return `403 DOCUMENT_QUARANTINED` and
+  are not access-logged.
+- Scanner failure: with `MALWARE_SCAN_FAIL_CLOSED=true` (default) upload returns
+  `422 MALWARE_SCAN_FAILED` and nothing is stored; with fail-open the document is
+  stored as `ACTIVE` with `scanStatus=FAILED` and detail.
+- Disabled: stored as `ACTIVE` with `scanStatus=SKIPPED`.
+
+List filters accept `status` (`ACTIVE`, `ARCHIVED`, `QUARANTINED`) and
+`scanStatus`. Responses include `scanStatus`, `scanDetail`, and `scannedAt`.
+`builtin` scans for EICAR, executable headers (ELF/PE/Mach-O), PDF active or
+embedded content, and OOXML VBA macros; `clamav` streams the buffer to a ClamAV
+daemon over INSTREAM (`CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS`).
 
 ## Notifications
 

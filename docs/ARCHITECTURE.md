@@ -247,7 +247,7 @@ modules/<module>/
 | **OffboardingModule** | Offboarding checklists, tasks, exit interviews, clearance completion, manual final-settlement payroll adjustments via `PayrollModule` | `offboarding_instances`, `offboarding_tasks`, `exit_interviews` | `onboarding:read`, `onboarding:manage` | Employees, Documents, Payroll (final settlement), Audit |
 | **PerformanceModule** | Cycles, goals, self/manager/peer reviews, ratings | `performance_cycles`, `goals`, `performance_reviews`, `review_ratings` | `performance:read`, `performance:manage`, `performance:review` | Employees, Audit |
 | **TrainingModule** | Courses, sessions, enrollments, completion, certificates | `training_courses`, `training_sessions`, `training_enrollments`, `training_certificates` | `training:read`, `training:manage`, `training:enroll` | Employees, Documents, Audit |
-| **DocumentsModule** | Private upload/download, metadata, categories, visibility, checksum, access log, retention | `documents`, `document_access_logs` | `document:read`, `document:upload`, `document:delete`, `document:manage` | Storage, Crypto, Audit |
+| **DocumentsModule** | Private upload/download, metadata, categories, visibility, checksum, malware scanning/quarantine, access log, retention | `documents`, `document_access_logs` | `document:read`, `document:upload`, `document:delete`, `document:manage` | Storage, Crypto, Audit |
 | **NotificationsModule** | In-app notifications, preferences, email dispatch via queue, templates | `notifications`, `notification_preferences`, `outbox_events` relay | `notification:read`, `notification:preferences` | Users, Queue, Mail, Audit |
 | **ReportsModule** | Dashboard aggregates, operational reports, CSV/XLSX exports | `report_exports` (artifacts via Documents) | `report:read`, `report:export` | Public query interfaces of all modules, Queue, Documents |
 | **AuditModule** | Append-only audit trail, hash chain, audit query, retention | `audit_logs`, `outbox_events` infrastructure | `audit:read`, `audit:export` | Common audit writer, Queue |
@@ -717,8 +717,12 @@ payslips, documents, and goals.
   size, MIME allowlist, extension, magic bytes/content type, computes SHA-256,
   stores the object under a randomized key
   `tenant/{tenantId}/{category}/{uuid}`, and records metadata.
-- Optional malware scan job (ClamAV profile in Compose) quarantines files until
-  clean; if scanning is disabled in an environment, that is explicit in config.
+- Every upload is scanned synchronously by the configured scanner
+  (`MALWARE_SCANNER=builtin|clamav|disabled`): clean files are stored under the
+  normal key as `ACTIVE`/`CLEAN`; infected files are stored under a
+  `quarantine/` prefix as `QUARANTINED`/`INFECTED` and cannot be downloaded;
+  scanner failures fail closed by default (`MALWARE_SCAN_FAIL_CLOSED=true`).
+  `clamav` mode streams to an external ClamAV daemon via INSTREAM.
 - Download path: authorize the caller against the document's tenant, category,
   visibility, and employee relationship, then issue a short-lived presigned GET
   or stream the object with `Content-Disposition: attachment`. Access is
@@ -823,7 +827,7 @@ configurable so rules are data/version-driven rather than hardcoded.
 | Injection | Prisma parameterized queries; raw SQL only for migrations/policies/CTEs with bound parameters; no string interpolation of user input. |
 | XSS | React escaping; no unsafe HTML; strict CSP; sanitize any rich content; uploads never served inline. |
 | CSRF | Bearer access tokens for business calls; refresh/logout cookies SameSite=Lax + Secure + Origin check + double-submit CSRF token. |
-| Uploads | Private bucket; size limits; MIME/extension/magic-byte validation; randomized keys; optional malware scan; content-disposition attachment. |
+| Uploads | Private bucket; size limits; MIME/extension/magic-byte validation; randomized keys; synchronous heuristic/ClamAV malware scan with quarantine and fail-closed default; content-disposition attachment. |
 | Sensitive data | Field-level encryption (AES-256-GCM via `CryptoService`) for bank accounts and national IDs; key versioning; secrets only in env/secret manager. |
 | Logging | Structured logs with redaction of passwords, tokens, cookies, authorization headers, and PII; request IDs. |
 | Audit | Append-only table; DB permissions forbid update/delete for runtime role; hash chain per tenant; restricted audit access. |

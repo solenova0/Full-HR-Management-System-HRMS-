@@ -912,26 +912,30 @@ Columns: `id`, `tenant_id`, `enrollment_id` unique, `document_id` nullable,
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid | PK |
-| tenant_id | uuid | not null |
-| category | document_category | `CONTRACT`, `ID`, `PAYSLIP`, `RESUME`, `OFFER`, `CERTIFICATE`, `POLICY`, `OTHER` |
+| tenantId | uuid | not null, tenant FK |
+| employeeId | uuid | nullable, composite employee FK |
 | title | text | not null |
-| original_filename | text | not null |
-| storage_key | text | unique, not null |
-| mime_type | text | validated against content |
-| extension | text | |
-| size_bytes | bigint | check > 0 |
-| checksum_sha256 | text | integrity check |
-| visibility | document_visibility | `PRIVATE`, `EMPLOYEE`, `TENANT` |
-| owner_employee_id | uuid | nullable composite FK employees |
-| uploaded_by | uuid | FK users |
-| status | document_status | `PENDING_SCAN`, `CLEAN`, `QUARANTINED`, `DELETED` |
-| metadata | jsonb | |
-| expires_at | date | nullable |
-| created_at, updated_at, deleted_at | timestamptz | |
+| category | DocumentCategory | `IDENTITY`, `CONTRACT`, `EDUCATION`, `CERTIFICATION`, `PAYROLL`, `POLICY`, `MEDICAL`, `OTHER` |
+| visibility | DocumentVisibility | `PRIVATE`, `MANAGERS`, `HR`, `TENANT` |
+| fileName | text | sanitized original name |
+| storageKey | text | unique; randomized key, quarantine prefix for infected files |
+| mimeType | text | validated against content |
+| sizeBytes | integer | upload size |
+| checksum | text | SHA-256 of content |
+| version | integer | default 1 |
+| entityType, entityId | text, uuid | optional generic link |
+| uploadedByUserId | uuid | uploader user FK |
+| status | DocumentStatus | `ACTIVE`, `ARCHIVED`, `QUARANTINED` |
+| scanStatus | DocumentScanStatus | `PENDING`, `CLEAN`, `INFECTED`, `FAILED`, `SKIPPED` (default `CLEAN` for pre-scan rows) |
+| scanDetail | text | threat or failure detail, bounded |
+| scannedAt | timestamptz | nullable scan timestamp |
+| expiresAt | timestamptz | nullable |
+| createdAt, updatedAt, deletedAt | timestamptz | |
 
-Indexes: `(tenant_id, category)`, `(tenant_id, owner_employee_id)`,
-`(tenant_id, checksum_sha256)`, `(tenant_id, status)`. `storage_key` is
-randomized and never derived from user filenames.
+Indexes: `(tenantId, employeeId)`, `(tenantId, category)`; `storageKey` is
+unique. The MFA-era migration `20261231010000_document_malware_scan` adds
+`DocumentStatus.QUARANTINED`, `DocumentScanStatus`, `scanStatus`, `scanDetail`,
+and `scannedAt`; existing rows default to `CLEAN`.
 
 ### `document_access_logs` (append-only)
 

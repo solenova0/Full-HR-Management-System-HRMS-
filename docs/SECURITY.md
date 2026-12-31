@@ -93,9 +93,31 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
   permission/visibility/scope checks and are recorded in
   `document_access_logs`.
 - Cross-tenant document download/access-log requests return `404` (verified).
-- Residual risk: the built-in malware scanner and optional ClamAV integration
-  are covered separately in the document scanning section (see KI-003 for
-  deployment guidance).
+## Malware scanning and quarantine
+
+- Every upload is scanned synchronously before metadata is committed. Mode is
+  selected with `MALWARE_SCANNER` (`builtin` default, `clamav`, `disabled`).
+- Built-in heuristic scanner (`documents/malware/heuristic-scanner.ts`) detects
+  the EICAR test signature, ELF/PE/Mach-O executable headers, PDF active or
+  embedded content (`/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile`,
+  `/OpenAction`), and OOXML packages containing `vbaProject.bin`.
+- ClamAV mode (`clamav-client.ts`) streams bytes with `zINSTREAM` framing to a
+  configured daemon, bounded by `CLAMAV_TIMEOUT_MS` (default 5000ms) and a
+  4 KiB response limit.
+- Infected files are stored under a `quarantine/` prefix with document status
+  `QUARANTINED` and scan status `INFECTED`; a `document.quarantined` audit event
+  records file metadata and threat detail (never file contents). Quarantined
+  downloads are rejected with `403 DOCUMENT_QUARANTINED` before access logging
+  or storage reads.
+- Scanner failure fails closed by default (`MALWARE_SCAN_FAIL_CLOSED=true`):
+  upload returns `422 MALWARE_SCAN_FAILED` and nothing is stored. Operators can
+  explicitly set fail-open (document stored `ACTIVE` with `scanStatus=FAILED`).
+  Disabling scanning stores `scanStatus=SKIPPED`.
+- Residual risk: the built-in scanner is signature/heuristic based, not a
+  general-purpose antivirus engine. Untrusted deployments should run ClamAV mode
+  (or disable uploads of risky types) and monitor scanner failures. Scanning is
+  inline during upload; async rescanning of already-stored files is not
+  implemented.
 
 ## Transport, headers, and secrets
 
