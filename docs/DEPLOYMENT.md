@@ -31,13 +31,16 @@ Copy `.env.example` to `.env` for local development and replace all
 | `MIGRATION_DATABASE_URL` | Recorded owner URL for external migration jobs (Prisma uses `DIRECT_DATABASE_URL`) |
 | `REDIS_URL`, `QUEUE_PREFIX`, `WORKER_CONCURRENCY` | Redis/BullMQ configuration |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS` | Token signing/rotation settings; use ≥32-byte random secrets |
+| `AUTH_MAX_FAILED_LOGIN_ATTEMPTS`, `AUTH_LOCKOUT_MINUTES` | Per-account failed-login/MFA-code lockout threshold and duration (defaults 5 attempts / 15 minutes) |
+| `MFA_ISSUER`, `MFA_ENROLLMENT_TTL_MINUTES`, `MFA_TOKEN_TTL_SECONDS` | TOTP issuer label, pending-enrollment lifetime (default 10 min), and login MFA challenge lifetime (default 300s) |
 | `COOKIE_SECURE`, `CORS_ORIGINS` | Set `true` + HTTPS origin in production |
-| `ENCRYPTION_KEY` | AES-256-GCM key material for sensitive fields (changing it breaks decryption unless keys are versioned/migrated) |
+| `ENCRYPTION_KEY` | AES-256-GCM key material for sensitive fields and MFA secrets (changing it breaks decryption/enrollments unless keys are versioned/migrated) |
 | `STORAGE_DRIVER` | `local` or `s3` |
 | `STORAGE_DIR` | Local storage directory when `STORAGE_DRIVER=local` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_FORCE_PATH_STYLE` | S3/MinIO private object storage |
 | `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | `log` (local) or `smtp` delivery |
 | `MAX_UPLOAD_BYTES`, `PAYROLL_DEFAULT_CURRENCY` | Upload cap and default currency |
+| `MALWARE_SCANNER`, `MALWARE_SCAN_FAIL_CLOSED`, `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | Document upload scanner (`builtin` default, `clamav`, or `disabled`), fail-closed behavior on scan failure (default `true`), and ClamAV daemon connection/timeout settings |
 | `SWAGGER_ENABLED` | Force-enable `/api/docs` when `NODE_ENV=production` |
 | `ALLOW_PRODUCTION_SEED` | Required explicit opt-in for `prisma/seed.ts` in production (avoid) |
 | `METRICS_ENABLED`, `METRICS_TOKEN` | Opt-in Prometheus `GET /metrics`; requires both `true` and a non-empty bearer token, otherwise returns `404` (`401` for a wrong token) |
@@ -185,9 +188,12 @@ operationally for production SLAs.
 
 ## Backup and restore
 
-Scripts: `infra/scripts/backup.sh`, `infra/scripts/restore.sh`. They target the
-Compose `postgres` service using `docker compose exec`; for managed PostgreSQL
-run the same `pg_dump`/`pg_restore` commands directly with owner credentials.
+Scripts: `infra/scripts/backup.sh`, `infra/scripts/restore.sh`,
+`infra/scripts/verify-backup.sh`. By default they target the Compose `postgres`
+service using `docker compose exec`. Set `RUN_MODE=direct` with
+`DIRECT_DATABASE_URL` to use local PostgreSQL client tools against any
+PostgreSQL instance (the `?schema=` query string is stripped for libpq tools).
+Client tools should match or exceed the server major version.
 
 Backup (daily cron/CI job suggested):
 
@@ -215,6 +221,27 @@ database, validate application smoke tests against it, then update
 `DATABASE_URL`/`DIRECT_DATABASE_URL` and restart API/worker. Never point the
 restore script at the live database without a verified backup.
 
+Automated verification drill:
+
+```bash
+# Verify newest backup in BACKUP_DIR, or pass a specific dump path
+./infra/scripts/verify-backup.sh
+./infra/scripts/verify-backup.sh /path/to/hrms-20261226T051442Z.dump
+```
+
+- Requires a `.sha256` checksum by default (`REQUIRE_CHECKSUM=false` overrides
+  for legacy dumps), validates the archive, restores into a scratch database
+  (`VERIFY_DB`, default `hrms_verify`, which must differ from the live DB),
+  then checks `_prisma_migrations`, core tables (`tenants`, `users`,
+  `employees`, `documents`, `audit_logs`), forced-RLS tables, and optional
+  `VERIFY_MIN_TENANTS` before dropping the scratch database. Set
+  `KEEP_VERIFY_DB=true` to inspect it.
+- `.github/workflows/backup-verify.yml` runs this drill daily at 03:30 UTC and
+  on manual dispatch: it starts PostgreSQL 17, applies migrations, seeds the
+  demo tenant, runs `backup.sh` and `verify-backup.sh` in direct mode, and
+  requires at least one restored tenant. Monitor workflow failures and combine
+  with off-host backup replication for production protection.
+
 ## CI/CD
 
 - `.github/workflows/ci.yml` — `quality` job: install, Prisma generate/validate,
@@ -231,16 +258,16 @@ Configure branch protection to require CI jobs on `main`.
 ## Operations checklist
 
 - [ ] Secrets rotated and stored in a secret manager.
-- [ ] PostgreSQL backups scheduled, checksummed, copied off-host; restore drill
-      performed periodically.
+- [ ] PostgreSQL backups scheduled, checksummed, copied off-host; automated
+      restore verification (`.github/workflows/backup-verify.yml`) monitored and
+      periodic manual drills performed against production-sized data.
 - [ ] S3 bucket private, versioned, lifecycle/retention policy aligned with
       document policy.
 - [ ] Worker running (healthcheck in Compose) with scheduled jobs enabled and
       logs monitored; queue/outbox and job summaries checked.
 - [ ] Scheduled job cron expressions/timezone reviewed; document retention
       policy (`DOCUMENT_RETENTION_DAYS` or tenant `features.documentRetentionDays`)
-      approved before enabling; periodic automated backup restore verification
-      still scheduled operationally.
+      approved before enabling; backup verification workflow alerts reviewed.
 - [ ] `COOKIE_SECURE=true`, HTTPS only, CORS limited to the web origin.
 - [ ] CSP/security headers verified through the production proxy; HSTS active
       only on HTTPS.
