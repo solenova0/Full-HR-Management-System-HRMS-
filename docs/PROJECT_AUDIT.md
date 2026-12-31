@@ -1,12 +1,13 @@
 # Project Audit — Full HR Management System (HRMS)
 
 **Original audit date:** 2026-12-21 (empty repository, pre-implementation)
-**Refreshed audit date:** 2026-12-26 (post-implementation QA pass)
+**Refreshed audit date:** 2026-12-31 (MFA, malware scanning, and backup verification pass)
 **Repository:** `/home/solana/Documents/Full-HR-Management-System-HRMS-`
 **Remote:** `https://github.com/solenova0/Full-HR-Management-System-HRMS-.git`
 **Branch:** `main`
 **Status:** Core implementation complete and functionally verified; conditional
-staging readiness. SRS mapping still `BLOCKED`.
+staging readiness. MFA, malware scanning/quarantine, and automated backup
+verification added 2026-12-31. SRS mapping still `BLOCKED`.
 
 ---
 
@@ -20,7 +21,12 @@ staging readiness. SRS mapping still `BLOCKED`.
   `pnpm test:e2e`, Prisma validate/deploy/seed, `pnpm audit --prod --audit-level
   high`, Gitleaks, `docker compose config -q`, backup/restore drill, and live
   API workflow/negative checks against PostgreSQL/Redis.
-- Documentation review and traceability refresh on 2026-12-26.
+- Documentation review and traceability refresh on 2026-12-26; refreshed again
+  2026-12-31 after MFA, malware scanning, and backup verification changes.
+- Latest local verification (2026-12-31): `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, `pnpm test` API 17 suites/102 tests + web 4 files/15
+  tests (117 total), Prisma validate passed, backup scripts `bash -n` passed;
+  E2E/live-service drills not re-run because local services were not running.
 - Original 2026-12-21 audit found an empty repository (zero commits/files); all
   current functionality was added afterward.
 
@@ -44,12 +50,12 @@ staging readiness. SRS mapping still `BLOCKED`.
 | Item | Finding |
 |---|---|
 | Working tree | Implemented monorepo (`apps/api`, `apps/web`, `packages/*`, `infra/*`, `.github/*`, `docs/*`) |
-| Git | Branch `main`, prior HEAD `0273468`; current QA/docs/DevOps edits uncommitted (commit only when explicitly requested) |
-| CI workflows | Quality/E2E, Docker build/push, production audit + Gitleaks workflows present |
+| Git | Branch `main`; milestone commits include auth hardening, offboarding, MFA, malware scan, and backup verification (see `git log`) |
+| CI workflows | Quality/E2E, Docker build/push, production audit + Gitleaks, and scheduled backup verification workflows present |
 | Dependency manifests | Root + workspace `package.json`, `pnpm-lock.yaml`; transitive security overrides |
-| Tests | API Jest 3 suites/15 tests; web Vitest 3 files/11 tests; Playwright smoke 3 tests |
-| Documentation | Full docs set + QA/completion reports present |
-| Database | Prisma schema (72 models/53 enums), 1 migration with forced RLS/composite FKs/partial indexes/exclusion constraint, seed |
+| Tests | API Jest 17 suites/102 tests; web Vitest 4 files/15 tests (117 total); Playwright baseline 7/7 on 2026-12-29 (MFA UI test added, full E2E re-run pending services) |
+| Documentation | Full docs set + QA/completion reports present; refreshed 2026-12-31 |
+| Database | Prisma schema with forced RLS/composite FKs/partial indexes/exclusion constraint, six migrations (through MFA and document malware scan), seed |
 | Environment/config | `.env.example` complete for API/web/worker/storage/mail/queue; local-only defaults |
 
 ---
@@ -92,29 +98,28 @@ name unset for existing-container compatibility.
   role-specific browser UIs.
 
 ### Partial
-- Leave balances/ledger work on approval; scheduled accrual/carryover missing.
-- Reports CSV/JSON exports work; XLSX/PDF and PDF payslips absent.
-- Plan/seat limits validated on plan changes; not enforced at employee/member
-  creation.
+- Reports CSV/JSON exports work; XLSX/PDF and PDF payslips absent (KI-008/009).
 - Onboarding auto-created on recruitment hire in code; not asserted live; no
-  auto-onboarding for direct employee creation; offboarding lacks exit
-  interviews and final settlement integration.
+  auto-onboarding for direct employee creation; automatic statutory
+  final-settlement calculation not modeled (manual linked adjustments exist).
 - Audit hash-chain verify endpoint works; tamper simulation not tested.
-- Upload MIME/size/magic-byte checks work; malware scanning absent.
-- Health live/ready probes work; `/metrics` and alerting absent.
-- Playwright smoke covers login/navigation; 22 per-workflow E2E specs absent
-  (manual API flows cover most functionality).
+- Malware scanning is synchronous at upload (built-in heuristics or ClamAV),
+  not an asynchronous/background rescan pipeline; live ClamAV/S3 quarantine
+  checks pending (KI-003 resolved with residual notes).
+- Automated backup restore verification script/workflow added; live execution
+  against postgres/mock production data pending.
+- Health live/ready probes and opt-in `/metrics` work; external
+  Prometheus/Grafana/alerting and log shipping absent (KI-006).
+- Playwright baseline covers smoke/offboarding/auth-security; MFA UI spec added
+  but not yet executed; per-workflow E2E coverage remains partial (KI-004).
 
 ### Not implemented (documented in `docs/KNOWN_ISSUES.md`)
-- Scheduled accrual, absence detection, retention cleanup, backup verification
-  jobs.
-- Malware scanner/quarantine, CSP for web responses, MFA/account lockout,
-  enforced email verification at login.
 - Automated integration/authorization/tenant-isolation/concurrency/failure-
   injection/load suites and coverage thresholds.
-- Exit interviews/final settlement models, PDF/XLSX exports.
-- `/metrics`, centralized monitoring/alerting/log shipping.
+- PDF payslips and XLSX/PDF exports.
+- Centralized monitoring/alerting/log shipping.
 - Production/staging deployment with managed services and TLS domain.
+- Tenant-enforced MFA policy/WebAuthn/SSO (user-level TOTP MFA is implemented).
 
 ### Externally dependent
 - Authoritative SRS not supplied.
@@ -129,10 +134,10 @@ name unset for existing-container compatibility.
 |---|---|---|
 | Missing SRS | Acceptance mismatch | Traceability uses master prompt baseline; mark GOV-001 BLOCKED; map SRS when received |
 | Limited automated integration/security coverage | Regressions | Unit + smoke E2E + manual QA evidence; add committed integration/authz/isolation/concurrency suites and coverage gates |
-| No scheduled jobs | Stale balances/absence/retention | KI-002; add workers/cron jobs |
-| No malware scan | Malicious uploads | MIME/size/magic-byte checks only; add scanner/quarantine |
-| Remaining hardening gap | Security posture | MFA not implemented; CSP/security headers, email-verification gate, resend flow, and per-account lockout are implemented; KI-005 |
-| No metrics/alerting | Operational visibility | Health probes + structured logs; add metrics/alerts |
+| Backup verification workflow unexecuted | Restore path regressions | `verify-backup.sh` and daily CI workflow added; monitor first runs; retain manual drills |
+| Malware scanner heuristics only | Evasion risk | Heuristics cover EICAR/executable/PDF/OOXML; run `MALWARE_SCANNER=clamav` for untrusted deployments and monitor scanner failures |
+| Tenant-enforced MFA absent | Policy uniformity | Per-user optional TOTP MFA implemented; enforce tenant policy as future feature |
+| No metrics/alerting stack | Operational visibility | Opt-in `/metrics` + structured logs; external Prometheus/Grafana/alerting and log shipping still operational tasks (KI-006) |
 | 8 moderate dev/build advisories | Supply chain (non-prod) | Prod audit clean; upgrade/replace as available; full audit tracked |
 | Worker/S3/Compose runtime unverified | Integration breakage in deployment | Run worker tests, Compose stack, staging deployment |
 | Limited UI/a11y tests | UI regressions/accessibility | Smoke E2E only; add per-workflow Playwright + axe |
@@ -148,17 +153,19 @@ forced RLS + composite FKs, encrypted sensitive fields/masked bank display,
 audit logging/hash chain, upload MIME/size/magic-byte validation, private
 storage with access logs, RFC 7807 errors, CORS allowlist, Helmet headers,
 nonce-based web CSP/security headers, email-verification login gate with resend,
-per-account lockout, no committed secrets (Gitleaks clean), production
-dependency audit clean.
+per-account lockout, optional TOTP MFA with encrypted secrets/recovery codes,
+malware scanning with fail-closed default and quarantine download blocking,
+no committed secrets (Gitleaks clean), production dependency audit clean.
 
 **Negative checks passed:** unauthenticated 401; employee/manager 403
 MISSING_PERMISSION; cross-tenant 404; separation-of-duties 403 payroll
 approval; duplicate active attendance 409; invalid payroll payload 400.
 
-**Open gaps:** KI-003 malware scan, KI-005 MFA, KI-006 external
-metrics/alerting integration, KI-007 moderate dev advisories, missing committed
-automated security suite. No Critical/High defects found in executed checks.
-See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
+**Open gaps:** KI-006 external metrics/alerting integration, KI-007 moderate
+dev advisories, missing committed automated security/integration suites
+(KI-004), live ClamAV/backup-verification execution. KI-003 and KI-005 are
+resolved with residual notes. No Critical/High defects found in executed
+checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 
 ---
 
@@ -171,7 +178,7 @@ See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 | S3-compatible storage (MinIO) | Adapter + Compose init present; local driver live-tested, MinIO runtime not |
 | SMTP (Mailpit) | Transport code + Compose service present; email delivery not end-to-end asserted |
 | Reverse proxy (Caddy) | Caddyfile + Compose service present; TLS/domain not tested |
-| GitHub Actions | Workflows authored; not yet executed on GitHub |
+| GitHub Actions | Quality/E2E/Docker/security/backup-verification workflows authored; not yet executed on GitHub |
 | Payment provider | Not specified/integrated; billing records/plans only |
 
 ---
@@ -179,13 +186,13 @@ See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 ## 9. Recommended Order
 
 1. Supply/import SRS; map acceptance criteria.
-2. Run CI workflows; build both Docker images and bring up full Compose stack
-   (test healthchecks, migrate job, worker, MinIO, Mailpit, Caddy).
+2. Run CI workflows (including backup verification) and E2E; build both Docker
+   images and bring up full Compose stack (test healthchecks, migrate job,
+   worker, MinIO, Mailpit, Caddy).
 3. Add automated integration/tenant-isolation/authorization/concurrency suites
    and coverage gates; expand Playwright per-workflow specs.
-4. Implement Medium items: scheduled accrual/absence/retention/backup
-   verification, malware scan, CSP/MFA/verification, metrics/alerting, plan
-   limit enforcement.
+4. Address remaining Medium/Low items: external metrics/alerting/log shipping,
+   PDF/XLSX exports, tenant-enforced MFA, staging-scale restore drill.
 5. Deploy to staging with managed services + TLS; run backup/restore drill;
    production sign-off.
 
@@ -195,13 +202,13 @@ See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 
 | Document | Status |
 |---|---|
-| `docs/PROJECT_AUDIT.md` | Refreshed 2026-12-26 |
+| `docs/PROJECT_AUDIT.md` | Refreshed 2026-12-31 |
 | `docs/MASTER_PROMPT.md`, `docs/QA_AUDIT_PROMPT.md` | Preserved |
 | `docs/SRS.md` | Placeholder — SRS not received (`BLOCKED`) |
 | `docs/ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `IMPLEMENTATION_PLAN.md` | Present; implementation aligns with design |
 | `docs/REQUIREMENTS_TRACEABILITY.md` | Updated with statuses/evidence (`VERIFIED`/`TESTED`/`IMPLEMENTED`/`IN_PROGRESS`/`NOT_STARTED`/`BLOCKED`) |
 | `docs/API_DOCUMENTATION.md`, `SECURITY.md`, `TESTING.md`, `DEPLOYMENT.md`, `KNOWN_ISSUES.md` | Created/maintained |
-| `docs/DEVELOPMENT_LOG.md` | Updated 2026-12-26 |
+| `docs/DEVELOPMENT_LOG.md` | Updated 2026-12-31 |
 | `docs/FINAL_QA_REPORT.md`, `FINAL_COMPLETION_REPORT.md` | Created with actual counts and severities |
 | `README.md` | Refreshed with status, quick start, operations, docs |
 
@@ -213,8 +220,10 @@ See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 PRODUCTION-VERIFIED.**
 
 - Core modules implemented and live-verified; no Critical/High defects found.
-- Build/lint/typecheck/unit/E2E/audit/Gitleaks/Compose config/backup-restore
-  passed.
+- Build/lint/typecheck/unit (117 tests), Prisma validate, and script syntax
+  checks passed 2026-12-31; E2E (7/7), audit/Gitleaks/Compose config, and
+  manual backup-restore passed through 2026-12-29 (new E2E/backup checks pending
+  running services).
 - SRS remains `BLOCKED`; architecture approval was never explicitly recorded.
 - Medium/Low gaps and production/staging verification items remain in
   `docs/KNOWN_ISSUES.md`, `docs/FINAL_QA_REPORT.md`, and
