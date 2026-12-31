@@ -1,6 +1,6 @@
 # Final Completion Report
 
-**Report date:** 2026-12-26
+**Report date:** 2026-12-26 (status updated 2026-12-31)
 **Repository:** Full HR Management System (HRMS)
 **Baseline:** master prompt + architecture/database design (authoritative SRS
 not supplied — `GOV-001` remains `BLOCKED`)
@@ -22,9 +22,21 @@ queues, settings, billing, audit, and cross-tenant isolation. Build, lint,
 typecheck, unit tests, Playwright smoke E2E, production dependency audit, secret
 scan, Compose validation, and backup/restore drill all passed.
 
+Subsequent passes through 2026-12-31 added scheduled jobs (leave accrual,
+carryover expiry, absence detection, retention), plan-limit enforcement,
+token-protected Prometheus `/metrics`, nonce-based CSP/security headers, exit
+interviews and manual final-settlement adjustments, email-verification login
+enforcement and account lockout, optional TOTP MFA with recovery codes, malware
+scanning/quarantine with fail-closed defaults (built-in heuristics + optional
+ClamAV), and automated backup restore verification. Latest local tests
+(2026-12-31): API 17 suites/102 tests + web 4 files/15 tests (117 total); build
+4/4, lint 6/6, typecheck 6/6, Prisma validate, and script syntax checks passed.
+Playwright E2E baseline 7/7 passed 2026-12-29; the MFA UI spec and automated
+backup workflow/drill still need a run with services available.
+
 Remaining gaps are medium/low limitations (SRS not supplied, automated
-integration/security suites not committed, no scheduled accrual/absence/retention
-jobs, no malware scanning, no in-app metrics, production hardening items) rather
+integration/security suites not committed, external metrics/alerting/log
+shipping, live ClamAV/MFA/backup-verification execution, UI/export gaps) rather
 than observed Critical/High functional defects. **Production readiness:
 conditionally ready for staging validation; not yet fully production-verified**
 (no live staging/production deployment, managed services, or TLS domain test).
@@ -33,18 +45,18 @@ conditionally ready for staging validation; not yet fully production-verified**
 
 | Area | Status | Evidence |
 |---|---|---|
-| Auth, sessions, refresh rotation, CSRF, email verify/reset, invitations | COMPLETE AND VERIFIED (manual + smoke) | `apps/api/src/modules/auth`, access flows executed; negative invalid login |
+| Auth, sessions, refresh rotation, CSRF, email verify/reset, invitations, lockout, optional TOTP MFA | COMPLETE; MFA unit-tested; core auth live-verified | `apps/api/src/modules/auth` (3 suites/30 tests); live verification/lockout checks; MFA UI/E2E pending services |
 | Tenant isolation (RLS, composite FKs, tenant-local context) | COMPLETE AND VERIFIED (live cross-tenant 404 checks) | migration SQL, `TenantPrismaService`, QA isolation checks |
 | RBAC roles, permissions, data scopes, member management | COMPLETE AND VERIFIED (role logins + missing-permission checks) | `rbac.ts`, guards/services, employee/manager negative checks |
 | Organization, employees, emergency contacts, encrypted bank accounts | COMPLETE AND VERIFIED (live create/update/contact/bank) | API flows |
 | Attendance check-in/out, summaries, adjustments | COMPLETE AND VERIFIED (live flows, duplicate 409) | API + DB |
-| Leave types/policies/balances/requests/approvals/cancel/ledger | IMPLEMENTED BUT NOT FULLY VERIFIED (request/approve/balance/overlap verified; accrual job absent) | live flow; known issue KI-002 |
+| Leave types/policies/balances/requests/approvals/cancel/ledger | COMPLETE; accrual/carryover jobs implemented and unit-tested; live request/approve/balance/overlap verified | live flow; worker scheduled-job smoke 2026-12-27 |
 | Payroll components/structures/assignments/periods/runs/calculation/approval/finalize/payslips/adjustments | COMPLETE AND VERIFIED (full state machine + separation of duties) | live flow, `totalGross 5869.57` / `totalNet 4989.13`, 2 payslips |
 | Recruitment requisitions/candidates/applications/interviews/offers/hire | COMPLETE AND VERIFIED (offer→hire→employee) | live flow |
-| Onboarding templates/instances/tasks; offboarding instances/tasks | IMPLEMENTED BUT NOT FULLY VERIFIED (manual instances verified; recruitment auto-onboarding; no exit interview/final settlement) | live flow; KI-010 |
+| Onboarding templates/instances/tasks; offboarding instances/tasks, exit interviews, manual final settlement | COMPLETE AND VERIFIED except automatic statutory final-settlement formulas | live flow; OFF-002/OFF-003 tests; KI-010 |
 | Performance cycles/goals/reviews | COMPLETE AND VERIFIED (goal progress, review submit/finalize) | live flow |
 | Training courses/sessions/enrollments/certificates | COMPLETE AND VERIFIED (enroll/complete/certificate) | live flow |
-| Documents upload/metadata/download/access logs | COMPLETE AND VERIFIED (magic-byte validation added) | live upload/download + 9 unit tests |
+| Documents upload/metadata/download/access logs, malware scanning/quarantine | COMPLETE AND VERIFIED (live compatibility checks); malware scan unit-tested, live ClamAV/MinIO drill pending | live upload/download, magic-byte + malware scanner/quarantine tests (21 docs tests total) |
 | Notifications + email queue worker | IMPLEMENTED BUT NOT FULLY VERIFIED (notifications API GET verified; worker smoke booted and processed backlog outbox/email jobs via log transport; SMTP/outbox failure paths not tested) | notifications smoke + 8s worker smoke |
 | Reports (8 types), dashboard, CSV/JSON exports | COMPLETE AND VERIFIED (live all types + export download) | API flow |
 | Audit log + hash-chain verify | COMPLETE AND VERIFIED (read/verify routes accessible to owner) | API + code |
@@ -79,24 +91,27 @@ conditionally ready for staging validation; not yet fully production-verified**
 |---|---|---|
 | SRS import/mapping (GOV-001) | BLOCKED | SRS never supplied |
 | Automated integration/authorization/tenant-isolation/concurrency/failure-injection/load suites, coverage thresholds | NOT IMPLEMENTED / PARTIALLY IMPLEMENTED | Manual QA and unit/smoke tests exist; expand CI suites |
-| Leave accrual/carryover and absence detection scheduled jobs | NOT IMPLEMENTED | Known issue KI-002 |
-| Retention cleanup and backup verification automation | NOT IMPLEMENTED | Backup/restore scripts exist; scheduling is operational |
-| Malware scanning/quarantine | NOT IMPLEMENTED | Optional in traceability; KI-003 |
-| Exit interviews/final settlement integration | NOT IMPLEMENTED | KI-010 |
-| Seat/employee limit enforcement on create | PARTIALLY IMPLEMENTED | Validated on plan changes only; KI-011 |
+| Leave accrual/carryover, absence detection, retention cleanup | IMPLEMENTED AND TESTED | Worker scheduled jobs with advisory locks (KI-002 resolved except residual notes) |
+| Automated backup verification | IMPLEMENTED; LIVE WORKFLOW RUN PENDING | `verify-backup.sh` + `.github/workflows/backup-verify.yml` (KI-002 resolved with residual notes) |
+| Malware scanning/quarantine | IMPLEMENTED AND UNIT-TESTED; LIVE DRILL PENDING | Built-in heuristics + ClamAV client, quarantine/download block, fail-closed default (KI-003 resolved) |
+| Exit interviews/final settlement integration | IMPLEMENTED (manual linked adjustments); statutory auto-calculation not modeled | OFF-002/OFF-003 verified; KI-010 residual |
+| Seat/employee limit enforcement on create | IMPLEMENTED AND VERIFIED | PlanLimitsService live 409 checks (KI-011 resolved) |
 | PDF payslips, XLSX/PDF exports | NOT IMPLEMENTED | JSON/CSV only; KI-008/009 |
-| Metrics endpoint/observability stack | NOT IMPLEMENTED | Health probes only; KI-006 |
-| Web CSP, MFA, login verification enforcement | NOT IMPLEMENTED | KI-005 |
-| Full 22-workflow automated E2E coverage | PARTIALLY IMPLEMENTED | 3 Playwright tests; remaining flows verified manually at API level |
+| External metrics/alerting/log shipping | PARTIAL | Token-protected `/metrics` implemented; external stack absent (KI-006) |
+| Web CSP, MFA, login verification enforcement | IMPLEMENTED | CSP/headers 2026-12-27, verification/lockout 2026-12-29, optional TOTP MFA 2026-12-31 (KI-005 resolved with residual notes) |
+| Full 22-workflow automated E2E coverage | PARTIALLY IMPLEMENTED | 8 Playwright tests authored (7 baseline passed 2026-12-29; MFA challenge spec added, not yet run); remaining flows verified manually at API level |
 
 ## 5. Database implementation
 
 - PostgreSQL 17 with `POSTGRES` init role script creating non-owner `hrms_app`
   and default privileges (`infra/postgres/init/01-roles.sql`).
-- Prisma 6.19.3 schema: 72 models, 53 enums, initial migration
-  `20261221192436_init`, forced RLS policies, composite tenant-safe FKs, partial
-  unique indexes for active attendance/payroll run/salary assignment/leave
-  overlap, ledger/audit/outbox/idempotency/number-sequence tables.
+- Prisma 6.19.3 schema: 72 models, 54 enums, six migrations through
+  `20261231010000_document_malware_scan` (auth login security, MFA fields,
+  document malware scan/quarantine), forced RLS policies, composite tenant-safe
+  FKs, partial unique indexes for active attendance/payroll run/salary
+  assignment/leave overlap, ledger/audit/outbox/idempotency/number-sequence
+  tables. Fresh deploy of the two newest migrations remains pending scratch DB
+  verification.
 - Seeder creates the deterministic demo tenant (`demo`) with demo users across
   roles, organization, schedules, leave, payroll, recruitment, and related
   records; idempotent cleanup and production guard. The backup/restore drill
@@ -154,15 +169,17 @@ conditionally ready for staging validation; not yet fully production-verified**
 
 | Suite | Command | Passed | Failed | Skipped | Evidence |
 |---|---|---|---|---|---|
-| Build | `pnpm build` | 4/4 tasks | 0 | 0 | API/worker dist + Next build |
-| Lint | `pnpm lint` | 6/6 tasks | 0 | 0 | tsc/ESLint |
-| Typecheck | `pnpm typecheck` | 6/6 tasks | 0 | 0 | tsc/ESLint |
-| Unit tests | `pnpm test` | API 3 suites / 15 tests; web 3 files / 11 tests (26 total) | 0 | 0 | Jest + Vitest output |
-| E2E tests | `pnpm test:e2e` | 3/3 Playwright tests | 0 | 0 | `smoke.spec.ts` |
-| Prisma validation | `prisma validate` | Valid | 0 | 0 | schema check |
-| Production audit | `pnpm audit --prod --audit-level high` | No vulnerabilities | 0 | 0 | after overrides |
-| Secret scan | Gitleaks v8.28.0 | No leaks | 0 | 0 | 6 commits, 2.36 MB |
-| Compose validation | `docker compose config -q` | Valid | 0 | 0 | config check |
+| Build | `pnpm build` | 4/4 tasks | 0 | 0 | API/worker dist + Next build (2026-12-31) |
+| Lint | `pnpm lint` | 6/6 tasks | 0 | 0 | tsc/ESLint (2026-12-31) |
+| Typecheck | `pnpm typecheck` | 6/6 tasks | 0 | 0 | tsc/ESLint (2026-12-31) |
+| Unit tests | `pnpm test` | API 17 suites / 102 tests; web 4 files / 15 tests (117 total) | 0 | 0 | Jest + Vitest output (2026-12-31) |
+| E2E tests | `pnpm test:e2e` | 7/7 Playwright tests passed 2026-12-29; MFA spec added 2026-12-31 | 0 | — | `smoke.spec.ts` (4), `offboarding.spec.ts` (2), `auth-security.spec.ts` (1 passed + 1 new) |
+| Prisma validation | `prisma validate` | Valid | 0 | 0 | schema check (2026-12-31) |
+| Production audit | `pnpm audit --prod --audit-level high` | No vulnerabilities | 0 | 0 | after overrides (last 2026-12-27) |
+| Secret scan | Gitleaks v8.28.0 | No leaks | 0 | 0 | last run 2026-12-26; rerun at release |
+| Compose validation | `docker compose config -q` | Valid | 0 | 0 | config check (2026-12-31) |
+| Backup verification scripts | `bash -n infra/scripts/*.sh`; `verify-backup.sh` | Syntax passed; automated drill/workflow added | 0 | — | syntax 2026-12-31; live/workflow run pending |
+| MFA/malware targeted tests | auth + documents Jest | Auth 3 suites/30 tests; documents 5 suites/21 tests | 0 | 0 | 2026-12-31 |
 | Health probes | live/ready + `/api/v1` aliases | 5/5 endpoints HTTP 200 | 0 | 0 | post-restart smoke |
 | Upload signature smoke | spoofed `.pdf` vs valid PDF | Spoofed `400 FILE_SIGNATURE_INVALID`; valid `201` | 0 | 0 | live API |
 | Worker smoke | 8s `start:worker` run | Booted, relayed backlog outbox jobs, logged email | 0 | 0 | `/tmp/hrms-worker-smoke.log`; stopped by timeout |
@@ -171,10 +188,15 @@ conditionally ready for staging validation; not yet fully production-verified**
 
 ## 10. Unit test results
 
-- API Jest: `payroll.calculator.spec.ts`, `file-validation.spec.ts`,
-  `utils.spec.ts` — **15 tests passed**.
-- Web Vitest: `client.test.ts` (API client refresh/error behavior),
-  `utils.test.ts`, `form-dialog.test.ts` — **11 tests passed**.
+- API Jest (2026-12-31): **17 suites / 102 tests passed** — existing payroll,
+  auth, documents, scheduled jobs, plan limits, metrics, offboarding, utilities
+  plus new `totp.spec.ts` (5), `mfa.service.spec.ts` (10), expanded
+  `auth.service.spec.ts` (15), `heuristic-scanner.spec.ts` (5),
+  `clamav-client.spec.ts` (4), `malware-scanner.service.spec.ts` (4), and
+  `documents.service.spec.ts` (6).
+- Web Vitest (2026-12-31): **4 files / 15 tests passed** (`client.test.ts`,
+  `utils.test.ts` with scan-status tones, `form-dialog.test.ts`,
+  `security-headers.test.ts`).
 - No skipped or failing tests. Coverage thresholds are not configured; coverage
   percentage not measured.
 
@@ -185,15 +207,19 @@ conditionally ready for staging validation; not yet fully production-verified**
 - Manual integration verification against live PostgreSQL/Redis/API executed all
   major business flows and negative cases with persistent records (see Section
   9 and `docs/TESTING.md`).
-- Backup/restore integration drill executed against PostgreSQL.
+- Backup/restore integration drill executed against PostgreSQL; automated
+  verification script/workflow added 2026-12-31 (live run pending).
 
 ## 12. E2E test results
 
-- Playwright Chromium: **3/3 passed** (`apps/web/e2e/smoke.spec.ts`) using built
-  API + web (web on port 3217). Covers login/navigation, invalid credentials,
-  and all module page loads with no API error responses.
-- Not automated: 19+ remaining required workflow E2Es (attendance/leave/payroll
-  UI, tenant isolation UI, etc.); those were verified at API level only.
+- Playwright Chromium: **7/7 passed** on 2026-12-29 (`smoke.spec.ts` 4,
+  `offboarding.spec.ts` 2, `auth-security.spec.ts` 1) using built API + web
+  (web on port 3217). Covers login/navigation, invalid credentials, module page
+  loads, offboarding exit interview/final settlement, resend verification.
+- Added 2026-12-31: MFA two-factor challenge test in `auth-security.spec.ts`
+  (API intercepted), not yet executed because services were not running.
+- Remaining 14+ workflow E2Es (attendance/leave/payroll UI, tenant isolation UI,
+  etc.) were verified at API level only.
 
 ## 13. Security findings
 
@@ -206,9 +232,13 @@ conditionally ready for staging validation; not yet fully production-verified**
 - Fixed in pass: upload magic-byte validation, health probes (including
   per-route Nest global-prefix exclusions for child routes), high transitive
   dependency advisories.
-- Open medium: SRS missing; no malware scanning; no CSP/MFA/account lockout;
-  email verification not enforced; dev-only transitive moderate advisories; no
-  metrics/monitoring. See `docs/SECURITY.md` and `docs/KNOWN_ISSUES.md`.
+- Post-audit additions: nonce-based CSP/headers (2026-12-27), email-verification
+  enforcement and lockout (2026-12-29), optional TOTP MFA with encrypted secrets
+  and hashed recovery codes (2026-12-31), malware scanning/quarantine with
+  fail-closed default and download blocking (2026-12-31).
+- Open medium: SRS missing; limited automated integration suites; external
+  metrics/alerting/log shipping; dev-only transitive moderate advisories.
+  See `docs/SECURITY.md` and `docs/KNOWN_ISSUES.md`.
 
 ## 14. Performance results
 
@@ -222,9 +252,10 @@ conditionally ready for staging validation; not yet fully production-verified**
 ## 15. Deployment status
 
 - **Local:** verified via direct built processes with Docker PostgreSQL/Redis;
-  worker booted/processed queued jobs in an 8s smoke; full Compose stack
-  configuration validated and migration job defined; both API and web images
-  built successfully locally (see note below).
+  worker booted/processed queued jobs in an 8s smoke; scheduled jobs ran across
+  tenants (2026-12-27); full Compose stack configuration validated and migration
+  job defined; both API and web images built successfully locally; automated
+  backup verification script/workflow added 2026-12-31 (live drill pending).
 - **Production:** NOT DEPLOYED. No staging/production environment, managed
   PostgreSQL/Redis/S3/SMTP, TLS/DNS, or native Caddy certificate flow was
   available to test. Deployment guide, Dockerfiles, CI, and backup/restore
@@ -237,12 +268,14 @@ conditionally ready for staging validation; not yet fully production-verified**
 
 ## 16. Known issues
 
-See `docs/KNOWN_ISSUES.md` (KI-001 … KI-016): SRS missing, missing scheduled
-jobs, no malware scan, limited automated suites/coverage, production hardening
-gaps, no metrics/alerting, moderate dev advisories, no PDF payslips/XLSX/PDF
-exports, onboarding/offboarding gaps, plan limit enforcement gaps, UI/a11y test
-gaps, seed/local credential cautions, floating Compose image tags, and
-environmental verification limits.
+See `docs/KNOWN_ISSUES.md` (KI-001 … KI-016): SRS missing; limited automated
+integration suites/coverage; no bundled external metrics/alerting/log shipping;
+moderate dev advisories; no PDF payslips/XLSX/PDF exports; onboarding
+auto-creation/statutory final settlement gaps; incomplete UI/a11y tests;
+seed/local credential cautions; floating Compose image tags; and environmental
+verification limits. KI-002 (backup verification; residual CI-scale notes),
+KI-003 (malware scanning; residual heuristic/live notes), KI-005 (MFA/CSP;
+residual tenant-policy notes), and KI-011 (plan limits) are resolved.
 
 ## 17. Remaining risks
 
@@ -250,12 +283,14 @@ environmental verification limits.
   eventual acceptance criteria (blocking requirement GOV-001).
 - **Regression risk:** Limited automated coverage of workflows, authorization
   matrix, concurrency, and failure paths.
-- **Operational risk:** No scheduled accrual/absence/retention jobs, metrics,
-  alerting, or automated backup verification; production restore not drilled
-  against managed PostgreSQL.
-- **Security risk:** Upload malware scanning, web CSP, MFA, and email
-  verification enforcement absent; dev/build transitive moderate advisories;
-  Gitleaks working-tree scan is clean after allowlisting CI fixture values.
+- **Operational risk:** Scheduled jobs and backup verification automation exist
+  but full production restore has not been drilled against managed PostgreSQL;
+  external metrics/alerting/log shipping absent; automated verify workflow not
+  yet executed in GitHub Actions.
+- **Security risk:** Malware heuristics are best-effort (use ClamAV for
+  untrusted uploads); MFA is optional per user, not tenant-policy enforced;
+  live ClamAV/MFA drills pending; dev/build transitive moderate advisories;
+  Gitleaks working-tree scan was clean at baseline after allowlisting fixtures.
 - **Deployment risk:** Both container images built locally, but full Compose
   runtime, CI workflows in GitHub Actions, registry push/pull, and a live TLS
   environment were not exercised; no staging sign-off.
@@ -264,10 +299,13 @@ environmental verification limits.
 
 **Conditionally ready for staging / pilot with accepted limitations.** The
 application implements the full core HRMS domain with verified tenant isolation,
-authn/authz, payroll controls, and live-tested workflows; builds, unit tests,
-smoke E2E, security scans, and backup/restore pass. It is **not yet fully
-production-ready** until: (1) the SRS is supplied and mapped, (2) automated
+authn/authz, payroll controls, and live-tested workflows; builds, 117 unit
+tests, E2E baseline, security scans, and manual backup/restore pass; MFA,
+malware scanning/quarantine, and automated backup verification were added on
+2026-12-31 with unit/script coverage. It is **not yet fully production-ready**
+until: (1) the SRS is supplied and mapped, (2) automated
 integration/security/concurrency suites and CI branch protection are in place,
-(3) the medium items (scheduled jobs, malware scanning, CSP/MFA/verification,
-monitoring) are addressed or formally risk-accepted, and (4) a staging
-deployment + restore drill on production-like managed services succeeds.
+(3) remaining medium items (external monitoring/alerting/log shipping,
+staging-scale restore verification, live ClamAV/MFA/E2E checks) are addressed
+or formally risk-accepted, and (4) a staging deployment + restore drill on
+production-like managed services succeeds.
