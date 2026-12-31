@@ -52,6 +52,25 @@ export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 export const forgotPasswordSchema = z.object({ email: emailSchema });
 export const resendVerificationSchema = z.object({ email: emailSchema });
+export const mfaVerifySchema = z.object({
+  mfaToken: z.string().min(10),
+  code: z.string().trim().min(6).max(20),
+  tenantSlug: z.string().trim().toLowerCase().optional(),
+});
+export const mfaConfirmSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit authenticator code"),
+});
+export const mfaDisableSchema = z.object({
+  password: z.string().min(1).max(128),
+  code: z.string().trim().min(6).max(20),
+});
+export const mfaRegenerateRecoveryCodesSchema = mfaDisableSchema;
+export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
+export type MfaConfirmInput = z.infer<typeof mfaConfirmSchema>;
+export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;
 export const resetPasswordSchema = z.object({
   token: z.string().min(20),
   password: passwordSchema,

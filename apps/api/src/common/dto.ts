@@ -53,6 +53,10 @@ import {
   leaveDecisionSchema,
   leaveListQuerySchema,
   loginSchema,
+  mfaConfirmSchema,
+  mfaDisableSchema,
+  mfaRegenerateRecoveryCodesSchema,
+  mfaVerifySchema,
   notificationListQuerySchema,
   offboardingTaskUpdateSchema,
   offerDecisionSchema,
@@ -118,6 +122,10 @@ export class NotificationListQueryDto extends createZodDto(notificationListQuery
 
 export class RegisterCompanyDto extends createZodDto(registerCompanySchema) {}
 export class LoginDto extends createZodDto(loginSchema) {}
+export class MfaVerifyDto extends createZodDto(mfaVerifySchema) {}
+export class MfaConfirmDto extends createZodDto(mfaConfirmSchema) {}
+export class MfaDisableDto extends createZodDto(mfaDisableSchema) {}
+export class MfaRegenerateRecoveryCodesDto extends createZodDto(mfaRegenerateRecoveryCodesSchema) {}
 export class SelectTenantDto extends createZodDto(selectTenantSchema) {}
 export class InviteMemberDto extends createZodDto(inviteMemberSchema) {}
 export class AcceptInvitationDto extends createZodDto(acceptInvitationSchema) {}
