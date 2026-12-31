@@ -8,6 +8,10 @@ import {
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
+  MfaConfirmDto,
+  MfaDisableDto,
+  MfaRegenerateRecoveryCodesDto,
+  MfaVerifyDto,
   RegisterCompanyDto,
   ResendVerificationDto,
   ResetPasswordDto,
@@ -17,6 +21,7 @@ import {
 } from "../../common/dto";
 import { AuthService, type AuthResult } from "./auth.service";
 import { assertCsrf, clearAuthCookies, readRefreshCookie, requireRefreshCookie, setAuthCookies } from "./cookies";
+import { MfaService } from "./mfa.service";
 import { SessionService } from "./session.service";
 
 @ApiTags("Auth")
@@ -26,6 +31,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly session: SessionService,
     private readonly config: ConfigService,
+    private readonly mfa: MfaService,
   ) {}
 
   private respondWithSession(res: Response, result: AuthResult, extra: Record<string, unknown> = {}) {
@@ -50,6 +56,17 @@ export class AuthController {
   @ApiOperation({ summary: "Authenticate with email and password" })
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) res: Response) {
     const result = await this.auth.login(body);
+    if ("requiresTenantSelection" in result || "requiresMfa" in result) return { data: result };
+    return this.respondWithSession(res, result);
+  }
+
+  @Public()
+  @RateLimit(30, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/verify")
+  @ApiOperation({ summary: "Verify an MFA challenge and complete sign-in" })
+  async verifyMfa(@Body() body: MfaVerifyDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.verifyMfa(body);
     if ("requiresTenantSelection" in result) return { data: result };
     return this.respondWithSession(res, result);
   }
@@ -114,6 +131,45 @@ export class AuthController {
   @ApiOperation({ summary: "Change password and revoke other sessions" })
   async changePassword(@CurrentUser() user: AuthUser, @Body() body: ChangePasswordDto) {
     return { data: await this.auth.changePassword(user, body) };
+  }
+
+  @ApiBearerAuth()
+  @Get("mfa/status")
+  @ApiOperation({ summary: "Get the authenticated user's MFA status" })
+  async mfaStatus(@CurrentUser() user: AuthUser) {
+    return { data: await this.mfa.status(user) };
+  }
+
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/enroll")
+  @ApiOperation({ summary: "Start MFA enrollment and return an authenticator secret" })
+  async mfaEnroll(@CurrentUser() user: AuthUser) {
+    return { data: await this.mfa.enroll(user) };
+  }
+
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/confirm")
+  @ApiOperation({ summary: "Confirm MFA enrollment and issue recovery codes" })
+  async mfaConfirm(@CurrentUser() user: AuthUser, @Body() body: MfaConfirmDto) {
+    return { data: await this.mfa.confirm(user, body) };
+  }
+
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/disable")
+  @ApiOperation({ summary: "Disable MFA after re-authentication" })
+  async mfaDisable(@CurrentUser() user: AuthUser, @Body() body: MfaDisableDto) {
+    return { data: await this.mfa.disable(user, body) };
+  }
+
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/recovery-codes/regenerate")
+  @ApiOperation({ summary: "Regenerate MFA recovery codes after re-authentication" })
+  async mfaRegenerateRecoveryCodes(@CurrentUser() user: AuthUser, @Body() body: MfaRegenerateRecoveryCodesDto) {
+    return { data: await this.mfa.regenerateRecoveryCodes(user, body) };
   }
 
   @Public()

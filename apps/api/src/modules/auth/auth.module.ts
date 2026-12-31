@@ -4,6 +4,7 @@ import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { BootstrapService } from "./bootstrap.service";
+import { MfaService } from "./mfa.service";
 import { SessionService } from "./session.service";
 import { SubscriptionsModule } from "../subscriptions/subscriptions.module";
 
@@ -19,7 +20,7 @@ import { SubscriptionsModule } from "../subscriptions/subscriptions.module";
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, SessionService, BootstrapService],
-  exports: [AuthService, SessionService, BootstrapService],
+  providers: [AuthService, SessionService, BootstrapService, MfaService],
+  exports: [AuthService, SessionService, BootstrapService, MfaService],
 })
 export class AuthModule {}
