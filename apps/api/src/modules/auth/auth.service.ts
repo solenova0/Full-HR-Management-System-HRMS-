@@ -1,7 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
-import { AUTH_LOCKOUT_MINUTES, AUTH_MAX_FAILED_LOGIN_ATTEMPTS } from "@hrms/config";
+import {
+  AUTH_LOCKOUT_MINUTES,
+  AUTH_MAX_FAILED_LOGIN_ATTEMPTS,
+  MFA_TOTP_DIGITS,
+  MFA_TOTP_STEP_SECONDS,
+  MFA_TOTP_WINDOW,
+} from "@hrms/config";
 import {
   rolePermissionMap,
   roleScopeMap,
@@ -23,6 +29,7 @@ import type {
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
+  MfaVerifyDto,
   RegisterCompanyDto,
   ResendVerificationDto,
   ResetPasswordDto,
@@ -31,8 +38,14 @@ import type {
   VerifyEmailDto,
 } from "../../common/dto";
 import { BootstrapService } from "./bootstrap.service";
+import {
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+  parseRecoveryCodeHashes,
+} from "./recovery-codes";
 import type { AuthContext } from "./session.service";
 import { SessionService } from "./session.service";
+import { verifyTotp } from "./totp";
 import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 interface MembershipLookupRow {
@@ -106,6 +119,7 @@ export class AuthService {
     userId: string,
     tenantId: string,
     membershipId: string,
+    mfaMethod?: "totp" | "recovery_code",
   ): Promise<AuthResult> {
     const meta = this.requestMeta();
     return this.tenantPrisma.run(tenantId, async (tx) => {
@@ -129,6 +143,17 @@ export class AuthService {
             select: { id: true, employeeNumber: true, firstName: true, lastName: true },
           })
         : null;
+      if (account.mfaEnabled) {
+        await this.audit.record(tx, {
+          tenantId,
+          action: "auth.mfa_verified",
+          entityType: "User",
+          entityId: userId,
+          actorUserId: userId,
+          actorMembershipId: membershipId,
+          metadata: { method: mfaMethod ?? "challenge" },
+        });
+      }
       await this.audit.record(tx, {
         tenantId,
         action: "auth.login",
@@ -139,6 +164,83 @@ export class AuthService {
       });
       return { ...issued, context, employee };
     });
+  }
+
+  private async resolveTenantAfterAuthentication(
+    account: { id: string; email: string },
+    tenantSlug: string | undefined,
+    mfaMethod?: "totp" | "recovery_code",
+  ): Promise<
+    | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
+    | AuthResult
+  > {
+    let rows = await this.lookupMemberships(account.email);
+    if (tenantSlug) rows = rows.filter((row) => row.tenant_slug === tenantSlug);
+    if (rows.length === 0) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
+    if (rows.length > 1) {
+      const tenants = await this.prisma.tenant.findMany({
+        where: { id: { in: rows.map((row) => row.tenant_id) } },
+        select: { id: true, slug: true, name: true },
+      });
+      const byId = new Map(tenants.map((tenant) => [tenant.id, tenant]));
+      const tenantSelectionToken = await this.session.signTenantSelectionToken(account.id, account.email);
+      return {
+        requiresTenantSelection: true,
+        tenantSelectionToken,
+        tenants: rows
+          .map((row) => byId.get(row.tenant_id))
+          .filter((tenant): tenant is { id: string; slug: string; name: string } => Boolean(tenant)),
+        expiresIn: 300,
+      };
+    }
+    const chosen = rows[0];
+    if (!chosen) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
+    return this.completeLogin(account.id, chosen.tenant_id, chosen.membership_id, mfaMethod);
+  }
+
+  private async verifyMfaCode(
+    account: {
+      id: string;
+      mfaSecret: string | null;
+      mfaBackupCodes: string | null;
+      mfaLastUsedStep: number | null;
+    },
+    code: string,
+  ): Promise<"totp" | "recovery_code" | null> {
+    if (!account.mfaSecret) return null;
+    let secret: string;
+    try {
+      secret = this.crypto.decrypt(account.mfaSecret);
+    } catch {
+      return null;
+    }
+    const verified = verifyTotp(secret, code, {
+      stepSeconds: MFA_TOTP_STEP_SECONDS,
+      digits: MFA_TOTP_DIGITS,
+      window: MFA_TOTP_WINDOW,
+    });
+    if (verified.valid && verified.step !== undefined) {
+      if (account.mfaLastUsedStep !== null && verified.step <= account.mfaLastUsedStep) return null;
+      await this.prisma.user.update({
+        where: { id: account.id },
+        data: { mfaLastUsedStep: verified.step },
+      });
+      return "totp";
+    }
+    if (normalizeRecoveryCode(code).length >= 8) {
+      const hashes = parseRecoveryCodeHashes(account.mfaBackupCodes);
+      const hash = hashRecoveryCode(code);
+      const index = hashes.indexOf(hash);
+      if (index >= 0) {
+        hashes.splice(index, 1);
+        await this.prisma.user.update({
+          where: { id: account.id },
+          data: { mfaBackupCodes: hashes.length > 0 ? JSON.stringify(hashes) : null },
+        });
+        return "recovery_code";
+      }
+    }
+    return null;
   }
 
   async registerCompany(input: RegisterCompanyDto): Promise<AuthResult & { verificationToken?: string }> {
@@ -314,6 +416,7 @@ export class AuthService {
   }
 
   async login(input: LoginDto): Promise<
+    | { requiresMfa: true; mfaToken: string; expiresIn: number }
     | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
     | AuthResult
   > {
@@ -357,29 +460,61 @@ export class AuthService {
     if (!account.emailVerifiedAt) {
       throw forbidden("EMAIL_NOT_VERIFIED", "Verify your email address before signing in");
     }
-
-    let rows = await this.lookupMemberships(account.email);
-    if (input.tenantSlug) rows = rows.filter((row) => row.tenant_slug === input.tenantSlug);
-    if (rows.length === 0) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
-    if (rows.length > 1) {
-      const tenants = await this.prisma.tenant.findMany({
-        where: { id: { in: rows.map((row) => row.tenant_id) } },
-        select: { id: true, slug: true, name: true },
-      });
-      const byId = new Map(tenants.map((tenant) => [tenant.id, tenant]));
-      const tenantSelectionToken = await this.session.signTenantSelectionToken(account.id, account.email);
-      return {
-        requiresTenantSelection: true,
-        tenantSelectionToken,
-        tenants: rows
-          .map((row) => byId.get(row.tenant_id))
-          .filter((tenant): tenant is { id: string; slug: string; name: string } => Boolean(tenant)),
-        expiresIn: 300,
-      };
+    if (account.mfaEnabled) {
+      const mfaToken = await this.session.signMfaChallengeToken(account.id, account.email, input.tenantSlug);
+      return { requiresMfa: true, mfaToken, expiresIn: this.session.mfaTtlSeconds };
     }
-    const chosen = rows[0];
-    if (!chosen) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
-    return this.completeLogin(account.id, chosen.tenant_id, chosen.membership_id);
+    return this.resolveTenantAfterAuthentication(account, input.tenantSlug);
+  }
+
+  async verifyMfa(input: MfaVerifyDto): Promise<
+    | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
+    | AuthResult
+  > {
+    const payload = await this.session.verifyMfaChallengeToken(input.mfaToken);
+    if (!payload) throw unauthorized("INVALID_MFA_TOKEN", "MFA challenge is invalid or expired");
+    const account = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!account || account.status !== "ACTIVE") {
+      throw unauthorized("INVALID_MFA_TOKEN", "MFA challenge is invalid or expired");
+    }
+    if (!account.emailVerifiedAt) {
+      throw forbidden("EMAIL_NOT_VERIFIED", "Verify your email address before signing in");
+    }
+    const now = new Date();
+    if (account.lockedUntil && account.lockedUntil.getTime() > now.getTime()) {
+      const retryMinutes = Math.max(1, Math.ceil((account.lockedUntil.getTime() - now.getTime()) / 60_000));
+      throw tooManyRequests(
+        "ACCOUNT_LOCKED",
+        `Too many failed sign-in attempts. Try again in ${retryMinutes} minute${retryMinutes === 1 ? "" : "s"}.`,
+      );
+    }
+    if (!account.mfaEnabled) throw unauthorized("INVALID_MFA_TOKEN", "MFA challenge is invalid or expired");
+    const method = await this.verifyMfaCode(account, input.code);
+    if (!method) {
+      const attempts = (account.lockedUntil ? 0 : account.failedLoginAttempts) + 1;
+      const shouldLock = attempts >= this.maxFailedLoginAttempts;
+      await this.prisma.user.update({
+        where: { id: account.id },
+        data: {
+          failedLoginAttempts: attempts,
+          lockedUntil: shouldLock ? new Date(now.getTime() + this.lockoutMinutes * 60_000) : null,
+        },
+      });
+      if (shouldLock) {
+        throw tooManyRequests(
+          "ACCOUNT_LOCKED",
+          `Too many failed sign-in attempts. Account locked for ${this.lockoutMinutes} minute${this.lockoutMinutes === 1 ? "" : "s"}.`,
+        );
+      }
+      throw unauthorized("INVALID_MFA_CODE", "The authenticator code is invalid");
+    }
+    if (account.failedLoginAttempts !== 0 || account.lockedUntil) {
+      await this.prisma.user.update({
+        where: { id: account.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
+    }
+    return this.resolveTenantAfterAuthentication(account, input.tenantSlug ?? payload.tenantSlug, method);
   }
 
   async selectTenant(input: SelectTenantDto): Promise<AuthResult> {
