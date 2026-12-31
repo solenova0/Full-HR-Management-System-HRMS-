@@ -44,6 +44,10 @@ describe("web utils", () => {
     expect(statusTone("ACTIVE")).toBe("success");
     expect(statusTone("pending")).toBe("warning");
     expect(statusTone("UNKNOWN")).toBe("outline");
+    expect(statusTone("CLEAN")).toBe("success");
+    expect(statusTone("INFECTED")).toBe("destructive");
+    expect(statusTone("QUARANTINED")).toBe("destructive");
+    expect(statusTone("SKIPPED")).toBe("warning");
     expect(statusTone(null)).toBe("outline");
   });
 

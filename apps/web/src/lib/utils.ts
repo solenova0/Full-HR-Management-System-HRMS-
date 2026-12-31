@@ -137,6 +137,10 @@ const STATUS_TONES: Record<string, Tone> = {
   WITHDRAWN: "outline",
   FAILED: "destructive",
   REVOKED: "destructive",
+  CLEAN: "success",
+  INFECTED: "destructive",
+  QUARANTINED: "destructive",
+  SKIPPED: "warning",
 };
 
 export function statusTone(status: string | null | undefined): Tone {

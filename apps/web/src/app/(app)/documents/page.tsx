@@ -133,6 +133,15 @@ export default function DocumentsPage() {
     },
     { key: "size", label: "Size", render: (row) => formatBytes(row.sizeBytes) },
     { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
+    {
+      key: "scanStatus",
+      label: "Scan",
+      render: (row) => (
+        <span title={row.scanDetail ?? undefined}>
+          <StatusBadge status={row.scanStatus} />
+        </span>
+      ),
+    },
     { key: "expiresAt", label: "Expires", render: (row) => (row.expiresAt ? formatDate(row.expiresAt) : "—") },
     {
       key: "_actions",
@@ -144,9 +153,9 @@ export default function DocumentsPage() {
           <Button
             variant="ghost"
             size="sm"
-            disabled={downloadingId === row.id}
+            disabled={downloadingId === row.id || row.status === "QUARANTINED"}
             onClick={() => void download(row)}
-            title="Download"
+            title={row.status === "QUARANTINED" ? "Quarantined documents cannot be downloaded" : "Download"}
           >
             <Download className="h-3.5 w-3.5" />
           </Button>
@@ -213,6 +222,7 @@ export default function DocumentsPage() {
               <option value="">All statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="ARCHIVED">Archived</option>
+              <option value="QUARANTINED">Quarantined</option>
             </Select>
             {canSeeEmployees ? (
               <Select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="w-52">
@@ -389,8 +399,12 @@ function UploadDocumentDialog({
     setSaving(true);
     setError(null);
     try {
-      await api.upload("/documents", form);
-      toast.success("Document uploaded");
+      const uploaded = await api.upload<Record<string, any>>("/documents", form);
+      if (uploaded?.status === "QUARANTINED") {
+        toast.warning("Document quarantined: malware scan flagged the file");
+      } else {
+        toast.success("Document uploaded");
+      }
       await onUploaded();
     } catch (err) {
       setError(errorMessage(err));
