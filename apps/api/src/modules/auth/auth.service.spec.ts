@@ -1,6 +1,8 @@
 import { HttpException } from "@nestjs/common";
 import { sha256Hex } from "../../common/utils";
 import { AuthService } from "./auth.service";
+import { hashRecoveryCode } from "./recovery-codes";
+import { currentTotpStep, totpCode } from "./totp";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const tenantId = "22222222-2222-4222-8222-222222222222";
@@ -25,6 +27,13 @@ function makeAccount(overrides: Record<string, unknown> = {}) {
     emailVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
     failedLoginAttempts: 0,
     lockedUntil: null as Date | null,
+    mfaEnabled: false,
+    mfaSecret: null as string | null,
+    mfaPendingSecret: null as string | null,
+    mfaPendingExpiresAt: null as Date | null,
+    mfaBackupCodes: null as string | null,
+    mfaLastUsedStep: null as number | null,
+    mfaEnabledAt: null as Date | null,
     ...overrides,
   };
 }
@@ -58,6 +67,7 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
       findUnique: jest.fn().mockResolvedValue(account),
       update: jest.fn().mockResolvedValue(account),
     },
+    tenant: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([membershipRow]),
   };
   const tenantPrisma = {
@@ -74,13 +84,18 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
     buildAuthContext: jest.fn().mockResolvedValue({ user: { id: userId }, tenant: { id: tenantId } }),
     verifyTenantSelectionToken: jest.fn(),
     signTenantSelectionToken: jest.fn(),
+    signMfaChallengeToken: jest.fn().mockResolvedValue("mfa-challenge-token"),
+    verifyMfaChallengeToken: jest.fn(),
     accessTtlSeconds: 900,
+    mfaTtlSeconds: 300,
   };
   const crypto = {
     verifyPassword: jest.fn().mockResolvedValue(options.passwordValid ?? true),
     hashPassword: jest.fn().mockResolvedValue("new-hash"),
     generateOpaqueToken: jest.fn().mockReturnValue("resend-token-value"),
     tenantIdFromToken: jest.fn().mockReturnValue(tenantId),
+    encrypt: jest.fn((value: string) => `enc:${value}`),
+    decrypt: jest.fn((value: string) => value.replace(/^enc:/, "")),
     newId: jest.fn(),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -254,5 +269,128 @@ describe("AuthService verification and password reset", () => {
       where: { id: userId },
       data: { passwordHash: "new-hash", failedLoginAttempts: 0, lockedUntil: null },
     });
+  });
+});
+
+describe("AuthService MFA challenges", () => {
+  it("returns an MFA challenge instead of a session when MFA is enabled", async () => {
+    const { service, session, tenantPrisma } = makeHarness({
+      account: makeAccount({ mfaEnabled: true, mfaSecret: "enc:SECRET" }),
+    });
+    const result = await service.login({ email, password: "Password123!" });
+    expect(result).toEqual({ requiresMfa: true, mfaToken: "mfa-challenge-token", expiresIn: 300 });
+    expect(session.signMfaChallengeToken).toHaveBeenCalledWith(userId, email, undefined);
+    expect(tenantPrisma.run).not.toHaveBeenCalled();
+  });
+
+  it("completes sign-in with a valid TOTP code and records the consumed step", async () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const { service, prisma, session } = makeHarness({
+      account: makeAccount({
+        mfaEnabled: true,
+        mfaSecret: `enc:${secret}`,
+        mfaLastUsedStep: currentTotpStep() - 5,
+        failedLoginAttempts: 1,
+      }),
+    });
+    session.verifyMfaChallengeToken.mockResolvedValue({
+      sub: userId,
+      email,
+      type: "mfa_challenge",
+    });
+    const result = await service.verifyMfa({ mfaToken: "mfa-token-value", code: totpCode(secret) });
+    expect(result).toMatchObject({ accessToken: "access" });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { mfaLastUsedStep: currentTotpStep() },
+    });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { failedLoginAttempts: 0, lockedUntil: null },
+    });
+  });
+
+  it("rejects a replayed TOTP code and counts a failed MFA attempt", async () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const { service, prisma, session } = makeHarness({
+      account: makeAccount({
+        mfaEnabled: true,
+        mfaSecret: `enc:${secret}`,
+        mfaLastUsedStep: currentTotpStep(),
+        failedLoginAttempts: 1,
+      }),
+    });
+    session.verifyMfaChallengeToken.mockResolvedValue({
+      sub: userId,
+      email,
+      type: "mfa_challenge",
+    });
+    await expectHttpError(
+      service.verifyMfa({ mfaToken: "mfa-token-value", code: totpCode(secret) }),
+      401,
+      "INVALID_MFA_CODE",
+    );
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { failedLoginAttempts: 2, lockedUntil: null },
+    });
+  });
+
+  it("consumes a recovery code and removes it from stored hashes", async () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const hashes = [hashRecoveryCode("AAAA-BBBB"), hashRecoveryCode("CCCC-DDDD")];
+    const { service, prisma, session } = makeHarness({
+      account: makeAccount({
+        mfaEnabled: true,
+        mfaSecret: `enc:${secret}`,
+        mfaBackupCodes: JSON.stringify(hashes),
+      }),
+    });
+    session.verifyMfaChallengeToken.mockResolvedValue({
+      sub: userId,
+      email,
+      type: "mfa_challenge",
+    });
+    const result = await service.verifyMfa({ mfaToken: "mfa-token-value", code: "aaaa-bbbb" });
+    expect(result).toMatchObject({ accessToken: "access" });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { mfaBackupCodes: JSON.stringify([hashes[1]]) },
+    });
+  });
+
+  it("locks the account after the configured failed MFA attempt threshold", async () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const { service, prisma, session } = makeHarness({
+      account: makeAccount({
+        mfaEnabled: true,
+        mfaSecret: `enc:${secret}`,
+        failedLoginAttempts: 4,
+      }),
+    });
+    session.verifyMfaChallengeToken.mockResolvedValue({
+      sub: userId,
+      email,
+      type: "mfa_challenge",
+    });
+    await expectHttpError(
+      service.verifyMfa({ mfaToken: "mfa-token-value", code: "000000" }),
+      429,
+      "ACCOUNT_LOCKED",
+    );
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { failedLoginAttempts: 5, lockedUntil: expect.any(Date) },
+    });
+  });
+
+  it("rejects expired or invalid MFA challenge tokens", async () => {
+    const { service, session } = makeHarness();
+    session.verifyMfaChallengeToken.mockResolvedValue(null);
+    await expectHttpError(
+      service.verifyMfa({ mfaToken: "expired-mfa-token", code: "123456" }),
+      401,
+      "INVALID_MFA_TOKEN",
+    );
   });
 });
