@@ -580,3 +580,47 @@ CSP/security headers. No Prisma schema migration was required.
 - Implement KI-002 automated backup restore verification.
 - Refresh README/final QA evidence and run full build/lint/test checks before
   pushing.
+
+---
+
+## 2026-12-31 — Automated Backup Restore Verification (KI-002)
+
+**State:** Scripts and scheduled workflow implemented; syntax-checked; live
+execution pending services/GitHub Actions.
+
+### Actions
+
+- Extended `infra/scripts/backup.sh` and `restore.sh` with `RUN_MODE=direct`
+  support using `DIRECT_DATABASE_URL` (schema query stripped for libpq tools)
+  alongside the existing Compose exec mode.
+- Added `infra/scripts/verify-backup.sh`: selects the newest backup or an
+  explicit dump, enforces `.sha256` verification by default, restores through
+  `restore.sh` into a scratch database that must differ from the live DB, then
+  asserts `_prisma_migrations`, six core tables, forced-RLS tables, and optional
+  `VERIFY_MIN_TENANTS`; drops the scratch DB on exit unless `KEEP_VERIFY_DB=true`.
+- Added `.github/workflows/backup-verify.yml` (daily 03:30 UTC + manual
+  dispatch): PostgreSQL 17 service, migrations, demo seed, then containerized
+  direct-mode backup and verification drill requiring ≥1 tenant.
+- Updated deployment guide configuration table with MFA/malware/lockout vars,
+  documented verification usage, and resolved KI-002 in known issues.
+
+### Decisions
+
+- Keep verification reusable by delegating restore to `restore.sh` and guarding
+  both scripts against touching the live/maintenance database.
+- Run the verification script against an ephemeral seeded PostgreSQL 17 service
+  in CI using the official `postgres:17` container tools, avoiding host client
+  version drift.
+
+### Findings
+
+- `bash -n` passed for all three scripts; workflow YAML parses successfully.
+- Live Docker/PostgreSQL services were not running in this environment, so the
+  automated drill and GitHub Actions workflow were not executed here.
+
+### Next
+
+- Refresh README/project audit/QA and completion reports with MFA, malware
+  scanning, and backup verification status.
+- Run full build/lint/typecheck/unit verification, update final test evidence,
+  and push the 53-commit history to `origin main`.

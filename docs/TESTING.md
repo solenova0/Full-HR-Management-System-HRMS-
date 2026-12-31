@@ -28,6 +28,7 @@ rows are retained as prior evidence.
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
+| Backup verification scripts | `bash -n infra/scripts/backup.sh infra/scripts/restore.sh infra/scripts/verify-backup.sh` | Passed syntax check 2026-12-31; `verify-backup.sh` and `.github/workflows/backup-verify.yml` added (workflow not yet executed in GitHub Actions; live drill pending local services) |
 | Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) (2026-12-26 baseline; `/health/ready` re-checked 200 on 2026-12-27) |
 | Live upload signature smoke | Spoofed `.pdf` vs valid `%PDF-1.4` upload | Spoofed → `400 FILE_SIGNATURE_INVALID`; valid → `201` (2026-12-26 baseline) |
 | Worker smoke | `timeout 8s pnpm --filter @hrms/api start:worker` | Booted; relayed queued outbox events and logged invitation email via log transport; stopped by timeout (SIGTERM) (2026-12-26 baseline) |
@@ -178,6 +179,9 @@ via `http://localhost:4000/api/v1`; data persisted in PostgreSQL.
 - Malware scanning has unit coverage only; no live upload of a malicious sample
   or live ClamAV daemon run was performed, and quarantine storage layout was
   not exercised against MinIO.
+- Automated backup verification (`verify-backup.sh` + scheduled workflow) has
+  syntax-check coverage but has not yet been executed against a running
+  PostgreSQL instance in this pass.
 - Only 7 Playwright tests (4 smoke + 2 offboarding + 1 auth-security) cover a
   subset of the 22 required E2E workflows; the remaining workflows were
   exercised at API level. The auth-security UI test intercepts API responses;
