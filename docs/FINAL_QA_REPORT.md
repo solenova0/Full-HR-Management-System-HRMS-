@@ -1,9 +1,11 @@
 # Final QA and Release Audit Report
 
 **Audit date:** 2026-12-26
+**Latest addendum:** 2026-12-31 (MFA, malware scanning/quarantine, and backup
+verification pass; see updated sections 4–9 below)
 **Auditor:** Independent QA/security review pass executed in the repository
-**Release candidate:** working tree at commit `0273468` plus the QA/docs/DevOps
-changes in this pass (uncommitted unless otherwise noted)
+**Release candidate:** `main` through the 2026-12-31 commits (MFA, document
+malware scanning, backup verification automation)
 **Verdict:** **Conditionally ready for non-production/staging validation.**
 No Critical or High severity application defects were found in the executed
 checks. Medium/low limitations remain and are listed below; the release should
@@ -77,20 +79,23 @@ subscription; health endpoints; backup and restore.
 
 ## 4. Automated tests (executed)
 
+Latest executed results (2026-12-31 unless noted):
+
 | Suite | Command | Result |
 |---|---|---|
 | Build | `pnpm build` | 4/4 tasks passed |
 | Lint | `pnpm lint` | 6/6 tasks passed |
 | Typecheck | `pnpm typecheck` | 6/6 tasks passed |
-| Unit | `pnpm test` | API 3 suites/15 tests, web 3 files/11 tests passed |
-| E2E | `pnpm test:e2e` | 3/3 Playwright tests passed (owner login/navigation, invalid login, all module pages with no API errors) |
-| Schema | `prisma validate` | Valid |
-| Audit | `pnpm audit --prod --audit-level high` | No known vulnerabilities |
-| Secret scan | Gitleaks v8.28.0 with `.gitleaks.toml` | No leaks (6 commits, 2.36 MB; working tree also clean) |
-| Compose | `docker compose config -q` | Valid |
-| API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built; non-root `node` |
-| Web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built; non-root `node` |
-| Backup/restore drill | `infra/scripts/backup.sh` + `restore.sh` | Restored 38 tenants / 1 migration into scratch DB |
+| Unit | `pnpm test` | API 17 suites / 102 tests, web 4 files / 15 tests (117 total) passed 2026-12-31; baseline 2026-12-29 counted 77 |
+| E2E | `pnpm test:e2e` | 7/7 passed 2026-12-29 (smoke/offboarding/auth-security); MFA challenge UI spec added 2026-12-31, not yet executed (services not running) |
+| Schema | `prisma validate` | Valid 2026-12-31 (`DocumentScanStatus`/quarantine/MFA schema) |
+| Migrations | Fresh deploy | Four migrations deployed to scratch DB 2026-12-29; MFA (`20261231000000_mfa`) and malware (`20261231010000_document_malware_scan`) added 2026-12-31, fresh-deploy pending |
+| Backup verification | `bash -n infra/scripts/*.sh`; `verify-backup.sh`; workflow | Script syntax passed 2026-12-31; manual `backup.sh`+`restore.sh` drill restored 38 tenants / 1 migration on 2026-12-26; automated verify script/workflow added, live execution pending |
+| Audit | `pnpm audit --prod --audit-level high` | No known vulnerabilities (last run 2026-12-27) |
+| Secret scan | Gitleaks v8.28.0 with `.gitleaks.toml` | No leaks (last run 2026-12-26; rerun before release) |
+| Compose | `docker compose config -q` | Valid (re-checked 2026-12-31) |
+| API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
+| Web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
 
 ## 5. Defects found and resolved in this pass
 
@@ -102,31 +107,59 @@ subscription; health endpoints; backup and restore.
 | QA-FIX-04 | Medium | Deployment artifacts listed in requirements were missing (Dockerfiles, full Compose services, Caddy, CI, backup/restore). | Added `infra/docker/*.Dockerfile`, full `docker-compose.yml`, `infra/caddy/Caddyfile`, `infra/scripts/backup.sh`/`restore.sh`, GitHub workflows, `.dockerignore`, `.gitleaks.toml`; verified Compose config and backup/restore. |
 | QA-FIX-05 | Low | `docs/` lacked required API/security/testing/deployment/QA/completion documents and stale status docs contradicted the implemented repo. | Added the missing documents and refreshed README/audit/log/traceability. |
 
+### 5a. Post-audit enhancements (2026-12-27 to 2026-12-31)
+
+- **2026-12-27:** worker scheduled jobs (leave accrual, carryover expiry,
+  absence detection, document retention), plan seat/employee limit enforcement,
+  token-protected Prometheus `/metrics`, nonce-based CSP/security headers.
+- **2026-12-28:** exit-interview records, clearance completion, and manual
+  final-settlement payroll adjustments linked via `payroll_adjustments`.
+- **2026-12-29:** email-verification enforcement at login, per-account lockout,
+  resend verification, additional unit/E2E evidence.
+- **2026-12-31:** optional TOTP MFA (encrypted secrets, replay protection,
+  hashed recovery codes, login challenge, settings UI, audits); synchronous
+  malware scanning/quarantine (built-in heuristics + ClamAV client, fail-closed
+  default, download blocking, scan status UI); automated backup restore
+  verification script and scheduled workflow; documentation/evidence refresh.
+- New unit coverage: auth 3 suites/30 tests, documents 5 suites/21 tests; web
+  utility status-tone assertions. Full unit total 117 tests.
+
 ## 6. Findings by severity (open)
 
 **Critical:** None found.
 **High:** None found in executed checks.
-**Medium:**
+**Medium (original findings and current status):**
 - M-01 Requirements baseline: SRS not supplied (`GOV-001` blocked); SRS-specific
-  rules cannot be verified.
+  rules cannot be verified. **Open (external dependency).**
 - M-02 Missing automated integration/authorization/tenant-isolation/concurrency/
   failure-injection/load suites and coverage enforcement; QA flows are manual.
-- M-03 Missing scheduled jobs (leave accrual/carryover, absence detection,
-  document retention cleanup, backup verification).
-- M-04 No malware/antivirus scanning for uploaded documents.
-- M-05 Production hardening gaps: no CSP on web responses, no MFA/account
-  lockout beyond IP rate limiting, email verification not enforced at login.
-- M-06 No `/metrics`/alerting/log shipping bundled. Dev-only transitive
-  advisories remain (8 moderate in build/test tooling).
-- M-07 Both API and web Docker images built successfully locally as non-root
-  `node`; full Compose runtime, registry pushes, CI workflow execution, and
-  staging/production deployment were not performed.
+  **Open (KI-004).**
+- M-03 Missing scheduled jobs and backup verification. **Resolved:** scheduled
+  jobs delivered 2026-12-27 (KI-002 narrowed); automated backup verification
+  script/workflow delivered 2026-12-31 (KI-002 resolved with residual notes).
+- M-04 No malware/antivirus scanning for uploaded documents. **Resolved:** built-in
+  heuristics + optional ClamAV, quarantine storage/download blocking, fail-closed
+  default, unit tests (KI-003 resolved with residual notes).
+- M-05 Production hardening gaps: no CSP, MFA, account lockout, login email
+  verification. **Resolved:** CSP/headers 2026-12-27, email verification and
+  lockout 2026-12-29, optional TOTP MFA 2026-12-31 (KI-005 resolved with
+  residual notes).
+- M-06 No `/metrics`/alerting/log shipping bundled. **Narrowed:** token-protected
+  `/metrics` implemented 2026-12-27; external Prometheus/Grafana/alerting and
+  log shipping remain operational tasks (KI-006). Dev-only transitive advisories
+  remain (KI-007).
+- M-07 Images built locally as non-root `node`; full Compose runtime, registry
+  pushes, CI execution, and staging/production deployment not performed.
+  **Narrowed:** backup-verification workflow added 2026-12-31; all workflows and
+  full stack still not executed in GitHub/staging.
 
-**Low:** PDF payslips, XLSX/PDF report exports, auto-onboarding on direct
-employee creation, exit-interview/final-settlement models, seat enforcement on
-create, incomplete UI accessibility/role-polish tests, floating image tags and
-local default credentials in Compose, service-level permission checks on some
-read routes.
+**Low:** PDF payslips (KI-008), XLSX/PDF report exports (KI-009), auto-onboarding
+on direct employee creation and automatic statutory final settlement (KI-010),
+incomplete UI accessibility/role-polish tests (KI-012), floating image tags and
+local default credentials in Compose (KI-014), service-level permission checks
+on some read routes (KI-016). Exit interviews/final settlement, scheduled jobs,
+seat limit enforcement, and tenant-enforcement MFA are no longer open gaps
+(for MFA, tenant policy remains future scope).
 
 **Informational:** Local QA created extra test tenants in the development
 database; demo seed password is local-only; some API list responses are
@@ -142,15 +175,19 @@ contract.
 - **Configuration:** `.env.example` covers all referenced variables; no secrets
   committed; Gitleaks clean; production seed guarded.
 - **Auth/authz:** Argon2id, JWT access, rotating refresh with CSRF, RBAC,
-  scopes, separation of duties; negative checks passed (section 3).
+  scopes, separation of duties; negative checks passed (section 3); email
+  verification/lockout and optional TOTP MFA added (live MFA enrollment pending
+  services).
 - **Tenant isolation:** forced RLS + composite keys + tenant-local context;
   live cross-tenant reads returned 404.
 - **Storage:** private local/S3 drivers, magic-byte checks, access logs;
-  MinIO initialized in Compose; malware scan absent (M-04).
+  MinIO initialized in Compose; malware scanning/quarantine implemented with
+  unit coverage (live ClamAV/MinIO quarantine drill pending).
 - **Logging/monitoring:** request IDs and audit logging present; metrics/alert
   stack absent (M-06).
-- **Backup/restore:** script executed and verified into scratch DB; restore
-  runbook documented; production drill still required.
+- **Backup/restore:** manual script drill passed into scratch DB; automated
+  `verify-backup.sh` + scheduled CI workflow added 2026-12-31; production-sized
+  drill still required.
 - **Docker:** Compose configuration valid; API (`hrms-api:local`) and web
   (`hrms-web:local`) images built successfully from multi-stage Dockerfiles
   with non-root `node` runtime and healthchecks. Full Compose stack was not
@@ -163,14 +200,16 @@ contract.
   available; TLS/Caddy certificate issuance and managed-service behavior were
   not exercised.
 - No browser accessibility (axe) or cross-browser matrix; only Chromium E2E.
-- No load/performance benchmarks, chaos/failure-injection tests, or malware
-  scanner integration.
+- No load/performance benchmarks, chaos/failure-injection tests, live ClamAV
+  daemon test, live MFA enrollment/disable test, or execution of the automated
+  backup verification workflow in this environment.
 - No mobile/native client (web-responsive only).
 
 ## 9. Release recommendation
 
 The implemented HRMS is functionally operational with strong tenant isolation
 and authentication controls, passing builds/unit/E2E checks, and documented
-operations. Resolve or formally accept Medium items M-01–M-07 before treating
-this as production-ready. No Critical/High release blocker remains from the
-checks performed.
+operations. M-03/M-04/M-05 are resolved with residual notes; resolve or formally
+accept remaining Medium items M-01, M-02, M-06 (narrowed), and M-07 (narrowed)
+before treating this as production-ready. No Critical/High release blocker
+remains from the checks performed.
