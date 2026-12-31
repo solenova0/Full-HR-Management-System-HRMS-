@@ -8,32 +8,39 @@ S3-compatible document storage.
 ## Current Status
 
 **Core implementation complete and functionally verified; ready for staging
-validation.** No Critical/High defects were found in the baseline QA pass; the
+validation.** No Critical/High defects were found in the baseline QA pass. The
 2026-12-27 hardening pass added scheduled jobs, plan-limit enforcement,
-Prometheus metrics, and nonce-based CSP/security headers. The 2026-12-28
-offboarding passes added exit-interview records, clearance tracking, and manual
-final-settlement payroll adjustments linked to offboarding. The 2026-12-29 auth
-hardening pass enforces email verification at login, adds per-account lockout
-(5 failed attempts / 15 minutes by default, configurable via
-`AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_LOCKOUT_MINUTES`), and adds a
-resend-verification endpoint and login UI action. Remaining Medium/Low items
-are tracked in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The
-authoritative SRS was never supplied, so SRS-specific mapping remains
-`BLOCKED` (the master prompt and design docs are the working baseline).
+Prometheus metrics, and nonce-based CSP/security headers; 2026-12-28 added
+exit-interview records, clearance tracking, and manual final-settlement payroll
+adjustments; 2026-12-29 added email-verification login enforcement, per-account
+lockout, and resend verification. The 2026-12-31 pass added optional TOTP MFA
+(encrypted secrets, replay protection, hashed recovery codes, login challenge,
+settings enrollment UI), synchronous malware scanning with quarantine and
+fail-closed default (built-in heuristics or optional ClamAV), and automated
+backup restore verification (`verify-backup.sh` + scheduled CI workflow).
+Remaining Medium/Low items are tracked in
+[`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The authoritative SRS was never
+supplied, so SRS-specific mapping remains `BLOCKED` (the master prompt and
+design docs are the working baseline).
 
-- Build, lint, typecheck, unit tests (API 62 / web 15), Playwright E2E (7/7),
-  fresh four-migration deploy, Prisma validate, and live auth login-security,
-  exit-interview, and final-settlement checks passed on 2026-12-29.
+- Build (4/4), lint (6/6), typecheck (6/6), Prisma validate, web utility tests,
+  and unit tests passed on 2026-12-31: API 17 suites / 102 tests, web 4 files /
+  15 tests (117 total). Playwright E2E baseline passed 7/7 on 2026-12-29; the
+  MFA challenge UI spec was added and full E2E/quarantine live checks require
+  running services.
   Production dependency audit, Compose config, worker scheduled-job smoke,
   metrics/plan-limit/CSP live checks, and CSP-active E2E passed on 2026-12-27.
-  Baseline Gitleaks scan and backup/restore drill passed on 2026-12-26.
+  Baseline Gitleaks scan, manual restore drill, and four-migration fresh deploy
+  passed on 2026-12-26/29; MFA and malware-scan migrations were added on
+  2026-12-31 for the next fresh-deploy check.
 - Core workflows verified live: registration, invitations, auth/RBAC/tenant
-  isolation (including email-verification gate, resend invalidation, and
-  per-account lockout), employees, attendance, leave, payroll (separation of
-  duties, finalize, payslips, linked adjustments), recruitment/hire,
-  onboarding/offboarding (including exit interviews and manual final-settlement
+  isolation (email-verification gate, resend invalidation, per-account
+  lockout), employees, attendance, leave, payroll (separation of duties,
+  finalize, payslips, linked adjustments), recruitment/hire,
+  onboarding/offboarding (exit interviews, manual final-settlement
   adjustments), performance, training, documents, reports, notifications,
-  settings, billing plans, audit.
+  settings, billing plans, audit. MFA, malware scanning/quarantine, and backup
+  verification have unit/script/workflow coverage added on 2026-12-31.
 - See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md),
   [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md), and
   [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md).
@@ -45,7 +52,8 @@ authoritative SRS was never supplied, so SRS-specific mapping remains
 - **API/Worker:** NestJS, REST under `/api/v1`, Prisma ORM, PostgreSQL 17,
   Redis 7/BullMQ, `@nestjs/schedule` cron jobs in the worker, Prometheus metrics
   (`prom-client`), Swagger at `/api/docs`, Argon2id, JWT access + rotating refresh
-  cookie + CSRF header.
+  cookie + CSRF header, optional TOTP MFA, built-in/ClamAV document malware
+  scanning with quarantine.
 - **Web hardening:** nonce-based CSP and security headers in Next 16
   `src/proxy.ts`; Caddy adds Permissions-Policy and HTTPS-only HSTS.
 - **Storage/Email:** private local filesystem or MinIO/S3; SMTP, Mailpit,
@@ -67,8 +75,8 @@ infra/
   docker/     Production API/web Dockerfiles
   caddy/      Compose reverse proxy config
   postgres/   DB role bootstrap
-  scripts/    backup.sh / restore.sh
-.github/workflows/  CI, E2E, Docker image, security workflows
+  scripts/    backup.sh / restore.sh / verify-backup.sh
+.github/workflows/  CI, E2E, Docker image, security, backup verification workflows
 docs/         Architecture, API, security, testing, deployment, QA reports
 ```
 
@@ -143,10 +151,16 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 
 - **Deployment/migrations/TLS/secrets:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - **Backup:** `infra/scripts/backup.sh` — custom-format dump + SHA-256 checksum,
-  retention via `KEEP_BACKUPS` (default 14).
+  retention via `KEEP_BACKUPS` (default 14); `RUN_MODE=direct` uses
+  `DIRECT_DATABASE_URL` with local PostgreSQL tools instead of Compose exec.
 - **Restore drill:** `RESTORE_CONFIRM=yes infra/scripts/restore.sh <dump> <new_db>`
   — requires an explicit confirm variable, refuses `postgres` DB, checks the
   checksum, restores into a new database, and prints tenant/migration counts.
+- **Automated verification:** `infra/scripts/verify-backup.sh [dump]` checks the
+  checksum/archive, restores into a scratch DB (must differ from live), asserts
+  core tables, migrations, forced RLS, and optional `VERIFY_MIN_TENANTS`, then
+  drops the scratch DB; `.github/workflows/backup-verify.yml` runs a seeded drill
+  daily at 03:30 UTC and on manual dispatch.
 - **Health probes:** `/health/live`, `/health/ready` (plus `/api/v1` aliases);
   readiness returns `503` when PostgreSQL is unavailable.
 - **Metrics:** opt-in Prometheus `GET /metrics` on the API with
@@ -158,13 +172,22 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
   `DOCUMENT_RETENTION_DAYS` (see `docs/DEPLOYMENT.md`).
 - **Security headers:** nonce-based CSP from `apps/web/src/proxy.ts`; Caddy adds
   Permissions-Policy and HTTPS-only HSTS.
-- **Login security:** unverified accounts cannot sign in; failed logins lock
-  the account after `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` (default 5) for
+- **Login security:** unverified accounts cannot sign in; failed logins/MFA
+  codes lock the account after `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` (default 5) for
   `AUTH_LOCKOUT_MINUTES` (default 15); verification and password reset clear
-  lockout state; `POST /auth/resend-verification` and the login UI resend links.
+  lockout state; `POST /auth/resend-verification` and login UI resend links.
+  Optional TOTP MFA adds a `POST /auth/mfa/verify` login challenge and
+  enrollment/disable/recovery-code endpoints plus Settings UI.
+- **Document malware scanning:** uploads are scanned synchronously by
+  `MALWARE_SCANNER=builtin|clamav|disabled` (builtin default: EICAR, executable
+  headers, PDF active content, OOXML macros; `clamav` streams to a configured
+  daemon). Infected files are stored under `quarantine/`, marked
+  `QUARANTINED`/`INFECTED`, audited, and blocked from download; scanner failures
+  reject uploads by default (`MALWARE_SCAN_FAIL_CLOSED=true`).
 - **CI/CD:** `.github/workflows/ci.yml` (quality + E2E),
   `.github/workflows/docker.yml` (API/web image builds, GHCR push),
-  `.github/workflows/security.yml` (production audit + Gitleaks).
+  `.github/workflows/security.yml` (production audit + Gitleaks),
+  `.github/workflows/backup-verify.yml` (daily/manual backup restore drill).
 
 ## Documentation
 
@@ -192,9 +215,12 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 2. Execute CI workflows in GitHub Actions and deploy to a staging environment
    with managed PostgreSQL/Redis/S3/SMTP and a TLS domain; run a restore drill.
 3. Address or formally accept remaining Medium/Low items in
-   `docs/KNOWN_ISSUES.md` (malware scanning, MFA, external
-   Prometheus/Grafana/alerting and log shipping, periodic automated backup
-   verification, expanded automated integration/security/concurrency suites).
+   `docs/KNOWN_ISSUES.md` (external Prometheus/Grafana/alerting and log
+   shipping, expanded automated integration/security/concurrency suites,
+   XLSX/PDF exports and payslip PDFs, per-workflow E2E coverage).
+4. Execute the new MFA/malware/backup-verify workflows and E2E specs against
+   running services/staging, and complete a fresh-deploy check of all six
+   migrations.
 
 No secrets or production credentials belong in this repository. Use
 `.env.example` placeholders and a secret manager in deployed environments.
