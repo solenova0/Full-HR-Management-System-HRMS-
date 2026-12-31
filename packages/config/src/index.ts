@@ -28,6 +28,14 @@ export const QUEUES = {
 export const DEFAULT_TIMEZONE = "UTC";
 export const DEFAULT_CURRENCY = "USD";
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MALWARE_SCANNER_MODES = ["builtin", "clamav", "disabled"] as const;
+export type MalwareScannerMode = (typeof MALWARE_SCANNER_MODES)[number];
+export const DEFAULT_MALWARE_SCANNER: MalwareScannerMode = "builtin";
+export const CLAMAV_DEFAULT_HOST = "127.0.0.1";
+export const CLAMAV_DEFAULT_PORT = 3310;
+export const CLAMAV_DEFAULT_TIMEOUT_MS = 5000;
+export const MALWARE_SCAN_FAIL_CLOSED = true;
+export const MALWARE_SCAN_DETAIL_MAX_LENGTH = 500;
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   "application/pdf",
   "image/png",
