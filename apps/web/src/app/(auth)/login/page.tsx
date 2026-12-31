@@ -7,7 +7,12 @@ import { toast } from "sonner";
 import { loginSchema } from "@hrms/contracts";
 import { api, ApiError, errorMessage, fieldErrors } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
-import { TENANT_SELECTION_STORAGE_KEY, type AuthSessionData, type TenantSelectionData } from "@/lib/auth/types";
+import {
+  TENANT_SELECTION_STORAGE_KEY,
+  type AuthSessionData,
+  type MfaChallengeData,
+  type TenantSelectionData,
+} from "@/lib/auth/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -23,11 +28,53 @@ export default function LoginPage() {
   const [formError, setFormError] = React.useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = React.useState(false);
   const [resending, setResending] = React.useState(false);
+  const [mfaToken, setMfaToken] = React.useState<string | null>(null);
+  const [mfaCode, setMfaCode] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (status === "authenticated") router.replace("/dashboard");
   }, [status, router]);
+
+  const completeAuth = (data: AuthSessionData | TenantSelectionData) => {
+    if ("requiresTenantSelection" in data) {
+      sessionStorage.setItem(TENANT_SELECTION_STORAGE_KEY, JSON.stringify(data));
+      router.push("/select-tenant");
+      return;
+    }
+    establish(data);
+    toast.success("Signed in");
+    router.replace("/dashboard");
+  };
+
+  const submitMfa = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!mfaToken) return;
+    setFormError(null);
+    setErrors({});
+    if (mfaCode.trim().length < 6) {
+      setErrors({ mfaCode: "Enter the 6-digit authenticator code or a recovery code" });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.post<{ data: AuthSessionData | TenantSelectionData }>("/auth/mfa/verify", {
+        mfaToken,
+        code: mfaCode.trim(),
+      });
+      completeAuth(res.data);
+    } catch (error) {
+      const mapped = fieldErrors(error);
+      setErrors(mapped);
+      if (error instanceof ApiError && error.code === "INVALID_MFA_TOKEN") {
+        setMfaToken(null);
+        setMfaCode("");
+      }
+      if (Object.keys(mapped).length === 0) setFormError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -50,16 +97,17 @@ export default function LoginPage() {
     }
     setBusy(true);
     try {
-      const res = await api.post<{ data: AuthSessionData | TenantSelectionData }>("/auth/login", parsed.data);
+      const res = await api.post<{ data: AuthSessionData | TenantSelectionData | MfaChallengeData }>(
+        "/auth/login",
+        parsed.data,
+      );
       const data = res.data;
-      if ("requiresTenantSelection" in data) {
-        sessionStorage.setItem(TENANT_SELECTION_STORAGE_KEY, JSON.stringify(data));
-        router.push("/select-tenant");
+      if ("requiresMfa" in data) {
+        setMfaToken(data.mfaToken);
+        setMfaCode("");
         return;
       }
-      establish(data);
-      toast.success("Signed in");
-      router.replace("/dashboard");
+      completeAuth(data);
     } catch (error) {
       const mapped = fieldErrors(error);
       setErrors(mapped);
@@ -96,10 +144,52 @@ export default function LoginPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Sign in to your workspace</CardTitle>
-        <CardDescription>Enter your credentials to access your company HRMS.</CardDescription>
+        <CardTitle className="text-xl">
+          {mfaToken ? "Two-factor authentication" : "Sign in to your workspace"}
+        </CardTitle>
+        <CardDescription>
+          {mfaToken
+            ? "Enter the 6-digit code from your authenticator app or one of your recovery codes."
+            : "Enter your credentials to access your company HRMS."}
+        </CardDescription>
       </CardHeader>
       <CardContent>
+        {mfaToken ? (
+          <form onSubmit={submitMfa} className="space-y-4" noValidate>
+            <FormRow label="Authentication or recovery code" htmlFor="mfaCode" error={errors.mfaCode}>
+              <Input
+                id="mfaCode"
+                value={mfaCode}
+                onChange={(event) => setMfaCode(event.target.value)}
+                placeholder="123456"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+              />
+            </FormRow>
+            {formError ? (
+              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {formError}
+              </div>
+            ) : null}
+            <Button type="submit" className="w-full" disabled={busy}>
+              {busy ? "Verifying…" : "Verify code"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={busy}
+              onClick={() => {
+                setMfaToken(null);
+                setMfaCode("");
+                setFormError(null);
+              }}
+            >
+              Back to sign in
+            </Button>
+          </form>
+        ) : (
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormRow label="Work email" htmlFor="email" error={errors.email}>
             <Input
@@ -162,6 +252,7 @@ export default function LoginPage() {
             </Link>
           </p>
         </form>
+        )}
       </CardContent>
     </Card>
   );

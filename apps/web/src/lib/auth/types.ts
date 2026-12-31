@@ -15,4 +15,10 @@ export interface TenantSelectionData {
   expiresIn: number;
 }
 
+export interface MfaChallengeData {
+  requiresMfa: true;
+  mfaToken: string;
+  expiresIn: number;
+}
+
 export const TENANT_SELECTION_STORAGE_KEY = "hrms_tenant_selection";

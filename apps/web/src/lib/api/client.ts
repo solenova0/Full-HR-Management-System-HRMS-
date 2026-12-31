@@ -278,6 +278,7 @@ export interface AuthUserContext {
     lastName: string;
     phone: string | null;
     emailVerified: boolean;
+    mfaEnabled?: boolean;
     locale: string;
   };
   tenant: {
