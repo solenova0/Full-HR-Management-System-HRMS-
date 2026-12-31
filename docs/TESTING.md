@@ -1,24 +1,24 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-31 for the MFA and malware-scanning passes
-(targeted auth Jest 3 suites/30 tests, documents Jest 5 suites/21 tests, web
-utils Vitest 5 tests, config/contracts build, API and web typecheck; E2E not
-re-run because local services were not running). Full build/lint/test/E2E
-evidence below is from 2026-12-29 (local development environment; Node
-26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432, Redis
-`hrms-redis` on 56379); the OFF-003 final-settlement pass, OFF-002
-exit-interviews pass, 2026-12-27 hardening pass, and baseline 2026-12-26 QA
-rows are retained as prior evidence.
+**Last executed:** 2026-12-31 full local quality run (`pnpm build` 4/4,
+`pnpm lint` 6/6, `pnpm typecheck` 6/6, `pnpm test` API 17 suites/102 tests +
+web 4 files/15 tests = 117 total, `prisma validate`, `docker compose config -q`,
+and `bash -n` on backup/restore/verify scripts all passed). E2E and live-service
+checks were not re-run because local Postgres/Redis/API services were not
+running; the latest E2E run remains 2026-12-29 (7/7). Environment/tooling: Node
+26.10.0, pnpm 10.34.10. Prior OFF-003 final-settlement, OFF-002
+exit-interviews, 2026-12-27 hardening, and 2026-12-26 baseline QA rows are
+retained as historical evidence.
 
 ## Automated suites
 
 | Command | Scope | Result |
 |---|---|---|
-| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2026-12-29 (web build includes proxy/dynamic rendering) |
-| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2026-12-29 |
-| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2026-12-29 |
-| `pnpm test` | Jest API + Vitest web | Passed on 2026-12-29: API 11 suites / 62 tests, web 4 files / 15 tests (77 total) |
-| `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1) |
+| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2026-12-31 (web build includes proxy/dynamic rendering) |
+| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2026-12-31 |
+| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2026-12-31 |
+| `pnpm test` | Jest API + Vitest web | Passed on 2026-12-31: API 17 suites / 102 tests, web 4 files / 15 tests (117 total) |
+| `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1); MFA challenge test added 2026-12-31 and not yet executed |
 | MFA auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2026-12-31: 3 suites / 30 tests (`auth.service.spec.ts`, `mfa.service.spec.ts`, `totp.spec.ts`) |
 | Documents malware scan unit suite | `pnpm --filter @hrms/api exec jest src/modules/documents --runInBand` | Passed 2026-12-31: 5 suites / 21 tests (file validation 2, heuristics 5, ClamAV client 4, scanner service 4, documents service 6) |
 | Web utils | `pnpm --filter @hrms/web exec vitest run src/lib/utils.test.ts` | Passed 2026-12-31: 5 tests including scan/status badge tones |
@@ -26,7 +26,7 @@ rows are retained as prior evidence.
 | `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) 2026-12-31 after adding `DocumentScanStatus` and quarantine fields |
 | Fresh migration deploy | Six migrations now present | Passed with four migrations through `20261229000000_auth_login_security` on 2026-12-29; MFA (`20261231000000_mfa`) and document malware scan (`20261231010000_document_malware_scan`) migrations added 2026-12-31 and not yet deployed to a scratch DB (prior 3-migration off003 scratch pass on 2026-12-28) |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
-| `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
+| `docker compose config -q` | Compose configuration validation | Passed 2026-12-31 after adding MFA and malware-scanner env vars |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
 | Backup verification scripts | `bash -n infra/scripts/backup.sh infra/scripts/restore.sh infra/scripts/verify-backup.sh` | Passed syntax check 2026-12-31; `verify-backup.sh` and `.github/workflows/backup-verify.yml` added (workflow not yet executed in GitHub Actions; live drill pending local services) |
 | Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) (2026-12-26 baseline; `/health/ready` re-checked 200 on 2026-12-27) |
