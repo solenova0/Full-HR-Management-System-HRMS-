@@ -208,37 +208,274 @@ function SecurityTab() {
   };
 
   return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Change password</CardTitle>
+          <CardDescription>Changing your password signs out all other sessions.</CardDescription>
+        </CardHeader>
+        <CardContent className="max-w-md space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Current password</label>
+            <Input
+              type="password"
+              value={currentPassword}
+              autoComplete="current-password"
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">New password</label>
+            <Input
+              type="password"
+              value={newPassword}
+              autoComplete="new-password"
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              At least 10 characters with upper and lower case letters, a number and a symbol.
+            </p>
+          </div>
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button onClick={() => void submit()} disabled={saving}>
+            {saving ? "Updating…" : "Change password"}
+          </Button>
+        </CardContent>
+      </Card>
+      <MfaSection />
+    </div>
+  );
+}
+
+function MfaSection() {
+  const { refreshProfile } = useSession();
+  const queryClient = useQueryClient();
+  const statusQuery = useQuery({
+    queryKey: ["auth", "mfa", "status"],
+    queryFn: () =>
+      api.one<{
+        enabled: boolean;
+        pending: boolean;
+        enabledAt: string | null;
+        recoveryCodesRemaining: number;
+      }>("/auth/mfa/status"),
+  });
+  const [enrollment, setEnrollment] = React.useState<{
+    secret: string;
+    otpauthUrl: string;
+    issuer: string;
+    expiresAt: string;
+  } | null>(null);
+  const [confirmCode, setConfirmCode] = React.useState("");
+  const [recoveryCodes, setRecoveryCodes] = React.useState<string[] | null>(null);
+  const [password, setPassword] = React.useState("");
+  const [code, setCode] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["auth", "mfa", "status"] });
+    await refreshProfile();
+  };
+
+  const startEnrollment = async () => {
+    setBusy(true);
+    setError(null);
+    setRecoveryCodes(null);
+    try {
+      const result = await api.post<{
+        data: { secret: string; otpauthUrl: string; issuer: string; expiresAt: string };
+      }>("/auth/mfa/enroll", {});
+      setEnrollment(result.data);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmEnrollment = async () => {
+    if (!/^\d{6}$/.test(confirmCode.trim())) {
+      setError("Enter the 6-digit code from your authenticator app");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ data: { enabled: true; recoveryCodes: string[] } }>("/auth/mfa/confirm", {
+        code: confirmCode.trim(),
+      });
+      setRecoveryCodes(result.data.recoveryCodes);
+      setEnrollment(null);
+      setConfirmCode("");
+      await invalidate();
+      toast.success("Two-factor authentication enabled");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disableMfa = async () => {
+    if (!password || !code.trim()) {
+      setError("Enter your password and an authenticator or recovery code");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/auth/mfa/disable", { password, code: code.trim() });
+      setPassword("");
+      setCode("");
+      setRecoveryCodes(null);
+      await invalidate();
+      toast.success("Two-factor authentication disabled");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const regenerateCodes = async () => {
+    if (!password || !code.trim()) {
+      setError("Enter your password and an authenticator or recovery code");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ data: { recoveryCodes: string[] } }>(
+        "/auth/mfa/recovery-codes/regenerate",
+        { password, code: code.trim() },
+      );
+      setRecoveryCodes(result.data.recoveryCodes);
+      setPassword("");
+      setCode("");
+      await invalidate();
+      toast.success("Recovery codes regenerated");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status = statusQuery.data;
+
+  return (
     <Card>
       <CardHeader>
-        <CardTitle>Change password</CardTitle>
-        <CardDescription>Changing your password signs out all other sessions.</CardDescription>
+        <CardTitle className="flex items-center gap-2">
+          Two-factor authentication
+          {status ? <StatusBadge status={status.enabled ? "ACTIVE" : "DISABLED"} /> : null}
+        </CardTitle>
+        <CardDescription>
+          Protect your account with a time-based authenticator app and one-time recovery codes.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="max-w-md space-y-4">
-        <div>
-          <label className="mb-1 block text-sm font-medium">Current password</label>
-          <Input
-            type="password"
-            value={currentPassword}
-            autoComplete="current-password"
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-sm font-medium">New password</label>
-          <Input
-            type="password"
-            value={newPassword}
-            autoComplete="new-password"
-            onChange={(event) => setNewPassword(event.target.value)}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">
-            At least 10 characters with upper and lower case letters, a number and a symbol.
+      <CardContent className="max-w-xl space-y-4">
+        {statusQuery.isError ? (
+          <ErrorState message={errorMessage(statusQuery.error)} onRetry={() => statusQuery.refetch()} />
+        ) : null}
+        {status ? (
+          <p className="text-sm text-muted-foreground">
+            {status.enabled
+              ? `Enabled${status.enabledAt ? ` on ${formatDate(status.enabledAt)}` : ""} · ${status.recoveryCodesRemaining} recovery code${status.recoveryCodesRemaining === 1 ? "" : "s"} remaining`
+              : "Not enabled. Add an authenticator app for an extra sign-in step."}
           </p>
-        </div>
+        ) : null}
+        {recoveryCodes ? (
+          <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+            <p className="mb-2 font-medium">Save these recovery codes now. They will not be shown again.</p>
+            <div className="grid grid-cols-2 gap-1 font-mono text-xs sm:grid-cols-4">
+              {recoveryCodes.map((value) => (
+                <span key={value}>{value}</span>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        <Button onClick={() => void submit()} disabled={saving}>
-          {saving ? "Updating…" : "Change password"}
-        </Button>
+        {!status?.enabled && !enrollment ? (
+          <Button onClick={() => void startEnrollment()} disabled={busy || statusQuery.isLoading}>
+            {busy ? "Preparing…" : "Enable two-factor authentication"}
+          </Button>
+        ) : null}
+        {enrollment ? (
+          <div className="space-y-3 rounded-md border p-3 text-sm">
+            <p className="font-medium">1. Add this account to your authenticator app</p>
+            <p className="text-muted-foreground">
+              Enter the setup key manually or open the provisioning URI in an authenticator that supports it.
+            </p>
+            <div className="space-y-2">
+              <div>
+                <span className="text-xs font-medium text-muted-foreground">Setup key</span>
+                <p className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">{enrollment.secret}</p>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-muted-foreground">Provisioning URI</span>
+                <p className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">{enrollment.otpauthUrl}</p>
+              </div>
+            </div>
+            <p className="font-medium">2. Enter the 6-digit code from the app</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={confirmCode}
+                onChange={(event) => setConfirmCode(event.target.value)}
+                placeholder="123456"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className="max-w-[180px]"
+              />
+              <Button onClick={() => void confirmEnrollment()} disabled={busy}>
+                {busy ? "Confirming…" : "Confirm and enable"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEnrollment(null);
+                  setConfirmCode("");
+                  setError(null);
+                }}
+                disabled={busy}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {status?.enabled ? (
+          <div className="space-y-3 border-t pt-4">
+            <p className="text-sm font-medium">Manage two-factor authentication</p>
+            <p className="text-xs text-muted-foreground">
+              Confirm with your password and a current authenticator code (or a recovery code).
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Current password"
+                autoComplete="current-password"
+              />
+              <Input
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="Authentication or recovery code"
+                autoComplete="one-time-code"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => void regenerateCodes()} disabled={busy}>
+                Regenerate recovery codes
+              </Button>
+              <Button variant="destructive" onClick={() => void disableMfa()} disabled={busy}>
+                Disable two-factor authentication
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
