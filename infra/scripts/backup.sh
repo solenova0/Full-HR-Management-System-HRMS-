@@ -8,9 +8,18 @@ KEEP_BACKUPS="${KEEP_BACKUPS:-14}"
 POSTGRES_SERVICE="${POSTGRES_SERVICE:-postgres}"
 POSTGRES_USER="${POSTGRES_USER:-hrms_owner}"
 POSTGRES_DB="${POSTGRES_DB:-hrms}"
+RUN_MODE="${RUN_MODE:-compose}"
 
 if [[ ! "$KEEP_BACKUPS" =~ ^[0-9]+$ ]] || [[ "$KEEP_BACKUPS" -lt 1 ]]; then
   echo "KEEP_BACKUPS must be a positive integer" >&2
+  exit 1
+fi
+if [[ "$RUN_MODE" != "compose" && "$RUN_MODE" != "direct" ]]; then
+  echo "RUN_MODE must be 'compose' or 'direct'" >&2
+  exit 1
+fi
+if [[ "$RUN_MODE" == "direct" && -z "${DIRECT_DATABASE_URL:-}" ]]; then
+  echo "DIRECT_DATABASE_URL is required when RUN_MODE=direct" >&2
   exit 1
 fi
 
@@ -26,11 +35,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Backing up database '$POSTGRES_DB' from service '$POSTGRES_SERVICE'..."
-docker compose -f "$COMPOSE_FILE" exec -T "$POSTGRES_SERVICE" \
-  pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  --format=custom --compress=6 --no-owner --verbose \
-  > "$TMP_FILE"
+run_pg_dump() {
+  if [[ "$RUN_MODE" == "direct" ]]; then
+    local url="${DIRECT_DATABASE_URL%%\?*}"
+    pg_dump "$url" --format=custom --compress=6 --no-owner --verbose
+    return
+  fi
+  docker compose -f "$COMPOSE_FILE" exec -T "$POSTGRES_SERVICE" \
+    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    --format=custom --compress=6 --no-owner --verbose
+}
+
+if [[ "$RUN_MODE" == "direct" ]]; then
+  echo "Backing up database via DIRECT_DATABASE_URL (direct mode)..."
+else
+  echo "Backing up database '$POSTGRES_DB' from service '$POSTGRES_SERVICE'..."
+fi
+run_pg_dump > "$TMP_FILE"
 
 if [[ ! -s "$TMP_FILE" ]]; then
   echo "Backup failed: dump file is empty" >&2
