@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { ALLOWED_DOCUMENT_MIME_TYPES, MAX_UPLOAD_BYTES } from "@hrms/config";
+import { ALLOWED_DOCUMENT_MIME_TYPES, MALWARE_SCAN_DETAIL_MAX_LENGTH, MAX_UPLOAD_BYTES } from "@hrms/config";
 import { hasValidFileSignature } from "./file-validation";
 import { AccessService } from "../../common/access.service";
 import { AuditService } from "../../common/audit.service";
@@ -10,11 +10,12 @@ import { CryptoService } from "../../common/crypto.service";
 import type { AuthUser } from "../../common/decorators";
 import { documentCategories, documentVisibilities } from "@hrms/contracts";
 import type { DocumentListQueryDto, UpdateDocumentDto } from "../../common/dto";
-import { badRequest, forbidden, notFound } from "../../common/errors";
+import { badRequest, forbidden, notFound, unprocessable } from "../../common/errors";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { StorageService } from "../../common/storage/storage.service";
 import { sha256Hex } from "../../common/utils";
+import { MalwareScannerService } from "./malware/malware-scanner.service";
 
 const createDocumentFieldsSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -37,6 +38,7 @@ export class DocumentsService {
     private readonly audit: AuditService,
     private readonly access: AccessService,
     private readonly config: ConfigService,
+    private readonly malwareScanner: MalwareScannerService,
   ) {}
 
   private canSeeAll(user: AuthUser): boolean {
@@ -79,6 +81,7 @@ export class DocumentsService {
       if (query.category) and.push({ category: query.category as never });
       if (query.visibility) and.push({ visibility: query.visibility as never });
       if (query.status) and.push({ status: query.status as never });
+      if (query.scanStatus) and.push({ scanStatus: query.scanStatus as never });
       if (query.search) {
         and.push({
           OR: [
@@ -119,6 +122,9 @@ export class DocumentsService {
           sizeBytes: row.sizeBytes,
           version: row.version,
           status: row.status,
+          scanStatus: row.scanStatus,
+          scanDetail: row.scanDetail,
+          scannedAt: row.scannedAt,
           expiresAt: row.expiresAt,
           uploadedByUserId: row.uploadedByUserId,
           createdAt: row.createdAt,
@@ -174,10 +180,22 @@ export class DocumentsService {
       throw badRequest("VALIDATION_ERROR", "Invalid document metadata", errors);
     }
     const input = parsed.data;
+    const scan = await this.malwareScanner.scan(file.buffer, {
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+    });
+    if (scan.status === "FAILED" && this.malwareScanner.failClosed) {
+      throw unprocessable("MALWARE_SCAN_FAILED", "The uploaded file could not be scanned");
+    }
+    const quarantined = scan.status === "INFECTED";
     const docId = this.crypto.newId();
     const safeName = file.originalname.replace(/[^A-Za-z0-9._-]/g, "_").slice(-120) || "document";
-    const storageKey = `${user.tenantId}/${docId}/v1-${safeName}`;
+    const storageKey = quarantined
+      ? `${user.tenantId}/quarantine/${docId}/v1-${safeName}`
+      : `${user.tenantId}/${docId}/v1-${safeName}`;
     const checksum = sha256Hex(file.buffer.toString("base64"));
+    const scanDetail = scan.detail ? scan.detail.slice(0, MALWARE_SCAN_DETAIL_MAX_LENGTH) : null;
+    const scannedAt = new Date();
 
     await this.storage.put(storageKey, file.buffer, file.mimetype);
     try {
@@ -201,13 +219,17 @@ export class DocumentsService {
             mimeType: file.mimetype,
             sizeBytes: file.size,
             checksum,
+            status: (quarantined ? "QUARANTINED" : "ACTIVE") as never,
+            scanStatus: scan.status as never,
+            scanDetail,
+            scannedAt,
             uploadedByUserId: user.userId,
             expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
           },
         });
         await this.audit.record(tx, {
           tenantId: user.tenantId,
-          action: "document.uploaded",
+          action: quarantined ? "document.quarantined" : "document.uploaded",
           entityType: "Document",
           entityId: document.id,
           after: {
@@ -218,6 +240,9 @@ export class DocumentsService {
             fileName: document.fileName,
             sizeBytes: document.sizeBytes,
             checksum,
+            status: document.status,
+            scanStatus: document.scanStatus,
+            scanDetail: document.scanDetail,
           },
         });
         const { storageKey: _storageKey, ...safe } = document;
@@ -307,6 +332,9 @@ export class DocumentsService {
         throw notFound("DOCUMENT_NOT_FOUND", "Document not found");
       }
       await this.assertCanAccess(tx, user, document, "read");
+      if (document.status === "QUARANTINED") {
+        throw forbidden("DOCUMENT_QUARANTINED", "Quarantined documents cannot be downloaded");
+      }
       await tx.documentAccessLog.create({
         data: { tenantId: user.tenantId, documentId: document.id, userId: user.userId, action: "DOWNLOAD" },
       });
