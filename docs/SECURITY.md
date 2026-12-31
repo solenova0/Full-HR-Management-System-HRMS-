@@ -141,7 +141,7 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 
 ## Verification performed (2026-12-31 MFA pass)
 
-- Added RFC 6238/4226 vector tests for TOTP/base32 (`totp.spec.ts`), 11 MFA
+- Added RFC 6238/4226 vector tests for TOTP/base32 (`totp.spec.ts`), 10 MFA
   service unit tests (`mfa.service.spec.ts`), and 6 auth challenge unit tests
   (login challenge, valid TOTP with replay-step tracking, replay rejection,
   recovery-code consumption, failed-attempt lockout, expired challenge token).

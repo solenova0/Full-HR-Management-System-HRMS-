@@ -34,7 +34,7 @@
 | Architecture approval | `IN_PROGRESS` — awaiting owner approval |
 | Design documents created | Audit, master prompt, QA prompt, SRS placeholder, architecture, database design, traceability, implementation plan, API, security, testing, deployment, known issues, QA/completion reports |
 | Application implementation | Implemented and tested across core workflows; see statuses below |
-| Tests executed | Build/lint/typecheck/unit/E2E/audit/secret-scan verified 2026-12-26; manual API flows + backup/restore executed |
+| Tests executed | Build/lint/typecheck/unit/E2E/audit/secret-scan verified through 2026-12-29; MFA unit tests/typechecks passed 2026-12-31; E2E not re-run after MFA UI changes (no services running) |
 | Evidence recorded | `docs/FINAL_QA_REPORT.md`, `docs/FINAL_COMPLETION_REPORT.md`, `docs/TESTING.md`, `docs/KNOWN_ISSUES.md` |
 
 ---
@@ -45,7 +45,7 @@
 |---|---|---|---|---|---|---|---|---|
 | GOV-001 | Import the complete SRS and map every SRS requirement ID, priority, and acceptance criterion into this matrix | P0 | — | — | — | Traceability review | BLOCKED | SRS not supplied; `docs/SRS.md` placeholder |
 | GOV-002 | Obtain explicit architecture approval before implementation | P0 | — | — | — | Owner sign-off | IN_PROGRESS | Implementation proceeded under master prompt baseline; no explicit owner approval recorded |
-| GOV-003 | Maintain this traceability matrix continuously through all phases | P0 | — | — | — | Phase gate review | VERIFIED | Updated 2026-12-26 with implementation/verification status and evidence |
+| GOV-003 | Maintain this traceability matrix continuously through all phases | P0 | — | — | — | Phase gate review | VERIFIED | Updated 2026-12-31 with MFA implementation status and evidence |
 | GOV-004 | Maintain repository audit with existing/missing functionality, debt, security, integrations, order | P0 | — | — | — | Review | VERIFIED | `docs/PROJECT_AUDIT.md` refreshed 2026-12-26 |
 | GOV-005 | Maintain architecture document | P0 | — | — | — | Review | VERIFIED | `docs/ARCHITECTURE.md` reviewed against implementation |
 | GOV-006 | Maintain database design document | P0 | — | — | — | Review | VERIFIED | `docs/DATABASE_DESIGN.md` reviewed against schema |
@@ -93,6 +93,7 @@
 | AUTH-008 | Session invalidation on logout, password change/reset, suspension, and role change | P0 | `web:features/settings/security` | `api:modules/auth`, `users` | `sessions`, `memberships.permission_version` | int:session-invalidation | IMPLEMENTED | Session revocation on logout/reset/suspension/role change in code; only normal session use verified |
 | AUTH-009 | Account, membership, and tenant suspension enforcement | P0 | `web:features/settings/members` | `api:modules/auth`, `tenants`, `memberships` | `users`, `memberships`, `tenants` | int:suspension | IMPLEMENTED | Tenant/membership/user suspension checks in code; suspension paths not exercised |
 | AUTH-010 | User profile and session listing/revocation self-service | P0 | `web:features/settings/profile`, `security` | `api:modules/users` | `users`, `sessions` | int:profile/sessions | IN_PROGRESS | Profile via `/auth/me`/`/employees/me` verified; dedicated session listing/revocation routes not found |
+| AUTH-011 | Optional TOTP MFA with enrollment confirmation, login challenge, replay protection, one-time recovery codes, disable/regenerate, and audits | P1 | `web:app/(auth)/login`, `web:app/(app)/settings` | `api:modules/auth` | `users` MFA columns | unit:auth-mfa, e2e:auth-security | TESTED | RFC 6238 TOTP vectors + MFA service/auth challenge unit tests passed (3 suites/30 tests); login challenge UI and settings enrollment flow implemented; E2E spec added but not re-run live (no services running) |
 | TEN-001 | Tenant lifecycle and onboarding; tenant status and slug uniqueness | P0 | `web:features/settings/organization` | `api:modules/tenants` | `tenants`, `tenant_settings` | int:tenant-onboarding | VERIFIED | Registration provisioned fresh tenant/settings/defaults; live owner login succeeded |
 | TEN-002 | Tenant context derived only from verified token; client headers never trusted | P0 | — | `api:common/tenancy` | — | sec:tenant-header-spoofing | IMPLEMENTED | Tenant ID derived from verified JWT claim in guards/services; spoofed-header test not run |
 | TEN-003 | Tenant-safe schema with composite foreign keys and forced PostgreSQL RLS | P0 | — | `api:common/database` | all tenant tables | int:rls-policies, int:composite-fk | VERIFIED | Forced RLS + composite FKs in migration; live cross-tenant reads returned 404 |
@@ -286,7 +287,7 @@
 | SEC-009 | Malicious file uploads rejected (type, size, magic bytes, content) | P0 | `sec:malicious-upload` | VERIFIED | Size/MIME checks + magic-byte validation (9 unit tests); live spoofed PDF returned 400 FILE_SIGNATURE_INVALID, valid PDF 201 |
 | SEC-010 | Unauthorized document downloads rejected and audited | P0 | `sec:document-download` | TESTED | Cross-tenant document read 404; valid download logged; unauthorized-download log not asserted |
 | SEC-011 | SQL injection prevented (Prisma/parameterized raw SQL) | P0 | `sec:sql-injection` | IMPLEMENTED | Prisma parameterized queries + Zod validation; no SQL-injection scan |
-| SEC-012 | XSS prevented (escaping, CSP, no unsafe HTML) | P0 | `sec:xss` | TESTED | React escaping/no unsafe HTML; Next proxy sends nonce-based CSP (`strict-dynamic`, no prod `unsafe-eval`) and all script tags carry matching nonce; E2E asserts CSP/security headers; `security-headers.test.ts` unit tests; API Helmet CSP retained (KI-005 narrowed to MFA) |
+| SEC-012 | XSS prevented (escaping, CSP, no unsafe HTML) | P0 | `sec:xss` | TESTED | React escaping/no unsafe HTML; Next proxy sends nonce-based CSP (`strict-dynamic`, no prod `unsafe-eval`) and all script tags carry matching nonce; E2E asserts CSP/security headers; `security-headers.test.ts` unit tests; API Helmet CSP retained; MFA implemented in AUTH-011 |
 | SEC-013 | CSRF mitigated for cookie-authenticated endpoints | P0 | `sec:csrf` | IMPLEMENTED | CSRF cookie + header check implemented; missing-token rejection not manually executed |
 | SEC-014 | Rate-limit bypass prevented | P0 | `sec:rate-limit` | IN_PROGRESS | Rate-limit guards configured; per-account lockout live checks returned 401/401/401/401/429 and locked login 429; adversarial IP/header bypass attempts not executed |
 | SEC-015 | Concurrent business operations remain consistent | P0 | `sec:concurrency` (attendance, leave, payroll) | IN_PROGRESS | Duplicate check-in 409 live; leave/payroll concurrency not stress-tested |

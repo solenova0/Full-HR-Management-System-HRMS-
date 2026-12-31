@@ -1,10 +1,13 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-29 for the auth login-security pass (local
-development environment; Node 26.10.0, pnpm 10.34.10, PostgreSQL
-`hrms-postgres` on 55432, Redis `hrms-redis` on 56379). The OFF-003
-final-settlement pass, OFF-002 exit-interviews pass, 2026-12-27 hardening pass,
-and baseline 2026-12-26 QA rows are retained as prior evidence.
+**Last executed:** 2026-12-31 for the MFA implementation pass (targeted auth
+Jest suite 3 suites/30 tests, config/contracts build, API and web typecheck;
+E2E not re-run because local services were not running). Full build/lint/test/
+E2E evidence below is from 2026-12-29 (local development environment; Node
+26.10.0, pnpm 10.34.10, PostgreSQL `hrms-postgres` on 55432, Redis
+`hrms-redis` on 56379); the OFF-003 final-settlement pass, OFF-002
+exit-interviews pass, 2026-12-27 hardening pass, and baseline 2026-12-26 QA
+rows are retained as prior evidence.
 
 ## Automated suites
 
@@ -15,8 +18,10 @@ and baseline 2026-12-26 QA rows are retained as prior evidence.
 | `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2026-12-29 |
 | `pnpm test` | Jest API + Vitest web | Passed on 2026-12-29: API 11 suites / 62 tests, web 4 files / 15 tests (77 total) |
 | `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1) |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-29 with `User.failedLoginAttempts`/`lockedUntil` (prior pass 2026-12-28 with `PayrollAdjustment.offboardingId`) |
-| Fresh migration deploy | Four migrations applied to scratch `hrms_auth_scratch` DB | Passed: `20261221192436_init`, `20261228000000_exit_interviews`, `20261228010000_final_settlement_adjustments`, `20261229000000_auth_login_security`; `failedLoginAttempts` integer not null default `0` and nullable `lockedUntil` confirmed; scratch DB dropped (prior 3-migration off003 scratch pass on 2026-12-28) |
+| MFA auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2026-12-31: 3 suites / 30 tests (`auth.service.spec.ts`, `mfa.service.spec.ts`, `totp.spec.ts`) |
+| MFA typechecks | config/contracts build then `pnpm --filter @hrms/api typecheck`, `pnpm --filter @hrms/web typecheck` | Passed 2026-12-31 |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) — 2026-12-29 with `User.failedLoginAttempts`/`lockedUntil`; MFA migration added 2026-12-31 (re-run required with next QA pass) |
+| Fresh migration deploy | Five migrations applied to scratch DB | Passed with four migrations through `20261229000000_auth_login_security` on 2026-12-29; MFA migration `20261231000000_mfa` added 2026-12-31 and not yet deployed to a scratch DB (prior 3-migration off003 scratch pass on 2026-12-28) |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed (2026-12-27 after adding metrics/scheduled env vars) |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
@@ -35,12 +40,18 @@ and baseline 2026-12-26 QA rows are retained as prior evidence.
 
 ### Unit tests
 
-- `apps/api/src/modules/auth/auth.service.spec.ts` (9 tests) — unverified-login
+- `apps/api/src/modules/auth/totp.spec.ts` (5 tests) — base32 round-trip, RFC
+  6238/4226 TOTP vectors, invalid base32 handling, and otpauth URI generation.
+- `apps/api/src/modules/auth/mfa.service.spec.ts` (10 tests) — enrollment
+  secret lifecycle, confirmation, recovery-code hashing/consumption, TOTP replay
+  rejection, disable/regenerate password and second-factor checks.
+- `apps/api/src/modules/auth/auth.service.spec.ts` (15 tests) — unverified-login
   denial, failed-attempt threshold lockout, active-lock rejection without
   password verification, lock-expiry attempt reset, successful-login reset,
   resend token invalidation/email/audit, generic resend responses for
-  verified/unknown accounts, and lockout clearing on email verification and
-  password reset.
+  verified/unknown accounts, lockout clearing on email verification and password
+  reset, plus MFA challenge issuance, TOTP/recovery verification, replay-step
+  tracking, failed MFA lockout, and expired challenge token rejection.
 - `apps/api/src/modules/payroll/payroll.calculator.spec.ts` — Decimal payroll
   calculations, earnings/deductions, proration, overtime, tax policy, rounding.
 - `apps/api/src/modules/documents/file-validation.spec.ts` — valid/invalid
@@ -93,6 +104,9 @@ and baseline 2026-12-26 QA rows are retained as prior evidence.
 6. `apps/web/e2e/auth-security.spec.ts` — login page shows `EMAIL_NOT_VERIFIED`,
    exposes the resend-verification action, and confirms the generic success
    toast/call (API responses intercepted; backend behavior verified live).
+7. `apps/web/e2e/auth-security.spec.ts` (added 2026-12-31, not yet executed) —
+   MFA-enabled login response renders the two-factor challenge step and submits
+   a verification code to `POST /auth/mfa/verify` (API responses intercepted).
 
 ## Manual functional QA (executed against live API on 2026-12-26)
 

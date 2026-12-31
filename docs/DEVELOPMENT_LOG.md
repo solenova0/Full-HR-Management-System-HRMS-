@@ -478,3 +478,54 @@ CSP/security headers. No Prisma schema migration was required.
   check GitHub CI.
 - Continue remaining traceability gaps (KI-003 malware scanning, KI-005 MFA,
   KI-002 backup verification automation).
+
+---
+
+## 2026-12-31 — Optional TOTP MFA (KI-005)
+
+**State:** MFA implemented, unit-tested, and committed; documentation updated.
+
+### Actions
+
+- Added `User` MFA columns and migration `20261231000000_mfa` (`mfaEnabled`,
+  encrypted `mfaSecret`/`mfaPendingSecret`, `mfaPendingExpiresAt`,
+  `mfaBackupCodes`, `mfaLastUsedStep`, `mfaEnabledAt`).
+- Added MFA configuration/env defaults (`MFA_ISSUER`,
+  `MFA_ENROLLMENT_TTL_MINUTES`, `MFA_TOKEN_TTL_SECONDS`) and Zod contracts/DTOs.
+- Implemented RFC 6238/4226 TOTP helper, base32 codec, recovery-code helpers
+  (SHA-256 hashed `XXXX-XXXX` codes), `MfaService` enrollment/confirm/disable/
+  regenerate/verify, and replay protection via last-used time step.
+- Extended login to return a short-lived `mfaToken` challenge for MFA-enabled
+  accounts; added public `POST /auth/mfa/verify` and authenticated management
+  endpoints (`GET /auth/mfa/status`, `POST /auth/mfa/enroll`, `confirm`,
+  `disable`, `recovery-codes/regenerate`). Failed MFA codes count toward account
+  lockout; all MFA events write audit records.
+- Added login two-factor UI, settings MFA enrollment/disable/recovery-code UI,
+  and a Playwright auth-security spec for the challenge step.
+- Updated API, security, architecture, database design, traceability, known
+  issues, and testing docs.
+
+### Decisions
+
+- MFA secrets are stored AES-256-GCM encrypted with `ENCRYPTION_KEY`; a pending
+  enrollment expires after 10 minutes and only activates after a live TOTP code
+  is confirmed.
+- Recovery codes are returned once as plaintext, stored only as SHA-256 hashes,
+  and consumed atomically; disable/regenerate require the current password plus
+  a valid TOTP or recovery code.
+- MFA is optional per user; tenant-enforced MFA policy is left as a future
+  policy feature.
+
+### Findings
+
+- `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` passed:
+  3 suites / 30 tests. Config/contracts builds and API/web typechecks passed.
+- E2E suite was not re-run because local Postgres/Redis/API services were not
+  running; full build/lint/test/E2E verification remains for the next QA pass.
+
+### Next
+
+- Implement KI-003 malware scanning/quarantine and KI-002 automated backup
+  verification.
+- Refresh README and final QA/test evidence; commit remaining changes, then push
+  to `origin main`.
