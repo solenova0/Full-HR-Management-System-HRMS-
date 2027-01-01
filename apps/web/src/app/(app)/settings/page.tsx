@@ -21,7 +21,7 @@ import { useDebouncedValue, usePagination } from "@/lib/hooks";
 import { formatCurrency, formatDate, formatDateTime, fullName } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox, Input, Select } from "@/components/ui/input";
 import {
@@ -244,7 +244,93 @@ function SecurityTab() {
         </CardContent>
       </Card>
       <MfaSection />
+      <SessionsSection />
     </div>
+  );
+}
+
+function SessionsSection() {
+  const queryClient = useQueryClient();
+  const [revokeId, setRevokeId] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const sessions = useQuery({
+    queryKey: ["auth", "sessions"],
+    queryFn: () =>
+      api.one<
+        {
+          id: string;
+          ipAddress: string | null;
+          userAgent: string | null;
+          createdAt: string;
+          expiresAt: string;
+          current: boolean;
+        }[]
+      >("/auth/sessions"),
+  });
+
+  const revoke = async () => {
+    if (!revokeId) return;
+    setBusy(true);
+    try {
+      await api.delete(`/auth/sessions/${revokeId}`);
+      toast.success("Session revoked");
+      setRevokeId(null);
+      await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows = sessions.data ?? [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Active sessions</CardTitle>
+        <CardDescription>Review where your account is signed in and revoke sessions you no longer use.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {sessions.isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading sessions…</p>
+        ) : sessions.isError ? (
+          <ErrorState message={errorMessage(sessions.error)} onRetry={() => sessions.refetch()} />
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No active sessions found.</p>
+        ) : (
+          rows.map((item) => (
+            <div key={item.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="truncate font-medium">{item.userAgent || "Unknown device"}</p>
+                  {item.current ? <Badge variant="success">Current session</Badge> : null}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {item.ipAddress || "Unknown IP"} · signed in {formatDateTime(item.createdAt)} · expires {formatDateTime(item.expiresAt)}
+                </p>
+              </div>
+              {!item.current ? (
+                <Button variant="outline" size="sm" onClick={() => setRevokeId(item.id)}>
+                  Revoke
+                </Button>
+              ) : null}
+            </div>
+          ))
+        )}
+      </CardContent>
+      <ConfirmDialog
+        open={Boolean(revokeId)}
+        onOpenChange={(open) => {
+          if (!open) setRevokeId(null);
+        }}
+        title="Revoke session"
+        description="This device will be signed out immediately and its refresh token will no longer work."
+        confirmLabel={busy ? "Revoking…" : "Revoke session"}
+        destructive
+        onConfirm={revoke}
+      />
+    </Card>
   );
 }
 
