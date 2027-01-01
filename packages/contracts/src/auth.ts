@@ -63,6 +63,13 @@ export const mfaConfirmSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "Enter the 6-digit authenticator code"),
 });
+export const mfaEnrollmentTokenSchema = z.object({
+  enrollmentToken: z.string().min(10),
+});
+export const mfaConfirmEnrollmentSchema = z.object({
+  enrollmentToken: z.string().min(10),
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit authenticator code"),
+});
 export const mfaDisableSchema = z.object({
   password: z.string().min(1).max(128),
   code: z.string().trim().min(6).max(20),
@@ -71,6 +78,8 @@ export const mfaRegenerateRecoveryCodesSchema = mfaDisableSchema;
 export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
 export type MfaConfirmInput = z.infer<typeof mfaConfirmSchema>;
 export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;
+export type MfaEnrollmentTokenInput = z.infer<typeof mfaEnrollmentTokenSchema>;
+export type MfaConfirmEnrollmentInput = z.infer<typeof mfaConfirmEnrollmentSchema>;
 export const resetPasswordSchema = z.object({
   token: z.string().min(20),
   password: passwordSchema,
