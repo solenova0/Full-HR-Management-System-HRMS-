@@ -820,7 +820,7 @@ configurable so rules are data/version-driven rather than hardcoded.
 
 | Area | Control |
 |---|---|
-| Authentication | Argon2id; generic login errors; IP rate limits; per-account failed-login lockout; enforced email verification with resend; optional TOTP MFA with encrypted secrets, replay protection, and hashed recovery codes; session binding; refresh rotation with reuse detection; immediate revocation. |
+| Authentication | Argon2id; generic login errors; IP rate limits; per-account failed-login lockout; enforced email verification with resend; TOTP MFA with encrypted secrets, replay protection, hashed recovery codes, and tenant `features.requireMfa` policy; session listing/revocation (single and all-others); session binding; refresh rotation with reuse detection; immediate revocation. |
 | Authorization | Backend permission guards; resource-level policy checks; data scopes; field-level projection; no frontend-only security. |
 | Tenant isolation | JWT tenant binding; repository scoping; forced RLS; transaction-local tenant setting; isolation test suite. |
 | Input | Zod validation on every endpoint; whitelisting; bounded pagination; no `any`; strict TypeScript. |

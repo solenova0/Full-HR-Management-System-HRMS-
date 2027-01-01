@@ -658,3 +658,66 @@ updates committed; ready to push to `origin main`.
 - Address remaining tracked items: SRS mapping, expanded integration/security/
   concurrency suites, external monitoring/alerting/log shipping, PDF/XLSX
   exports, tenant-enforced MFA policy, and staging restore drill.
+
+
+---
+
+## 2027-01-01 — Reporting, Session, Access, and Test Hardening Pass
+
+**State:** 77-commit hardening pass complete; full local build/lint/typecheck/unit
+verification passing; ready to push to `origin main`.
+
+### Actions
+
+- Added zero-dependency PDF, XLSX, and ZIP writers; payslip PDF download
+  endpoint/UI; stored and inline report JSON/CSV/XLSX/PDF exports/downloads;
+  offboarding report type/aggregation/scope tests; web report downloads.
+- Added automatic onboarding provisioning on direct employee creation (shared
+  helper used by recruitment hiring); configurable statutory final-settlement
+  estimate (leave encashment/gratuity policy in payroll rules, offboarding
+  payload/UI, calculator tests); payroll rule editing UI.
+- Added active-session listing, individual revocation, and revoke-all-other-
+  sessions endpoints (`GET /auth/sessions`, `DELETE /auth/sessions/:id`,
+  `DELETE /auth/sessions`) with settings UI; tenant `features.requireMfa`
+  enforcement and disenrollment guard (`MFA_REQUIRED_BY_TENANT`); auth tests.
+- Added `@RequireAnyPermission`/`PermissionGuard` any-of support and route-level
+  attendance/leave read guards; access data-scope, route permission metadata,
+  notifications, and settings unit suites.
+- Accessibility/UI hardening: skip link, keyboard-activatable table rows, mobile
+  navigation semantics/Escape dismissal, ARIA-linked form errors, live-region
+  loading/error states; added 13 UI test files (17 web files/59 tests total).
+- Refreshed README, project audit, QA/completion reports, testing/security/API/
+  traceability docs, and `KNOWN_ISSUES.md` (KI-008/009/010/016 resolved).
+
+### Decisions
+
+- Kept PDF/XLSX/ZIP writers zero-dependency and report generation synchronous
+  within existing request/export paths; stored artifacts reuse existing export
+  metadata flow.
+- Kept the statutory final-settlement estimate advisory/configurable until an
+  authoritative SRS validates formulas; manual linked adjustments remain.
+- Kept `GET /employees/me` as authenticated self-service without permission
+  metadata; all other module route handlers declare permission metadata.
+- Focused new automated coverage on unit/component boundaries and route metadata;
+  live service/E2E drills remain pending running PostgreSQL/Redis/API services.
+
+### Findings
+
+- 2027-01-01 verification: `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, API Jest 31 suites/202 tests, web Vitest 17 files/59
+  tests (261 total), `prisma validate`, and `docker compose config -q` passed.
+- Fixed a Next lint violation in the button composition test anchor target.
+- Playwright E2E baseline 7/7 remains from 2026-12-29; the MFA challenge UI spec
+  and live service checks were not re-run (services not running).
+- Commits dated 2027-01-01 total **77**.
+
+### Next
+
+- Push `main` to `origin` and monitor CI (quality, E2E, Docker, security,
+  backup verification).
+- Address remaining tracked items: KI-001 SRS mapping, KI-004 expanded
+  integration/authorization/concurrency/E2E suites and coverage gates, KI-006
+  external monitoring/alerting/log shipping, KI-012 axe/role UI review, and
+  staging-scale restore/deployment validation.
+- Validate default statutory final-settlement formulas against the SRS when
+  supplied.
