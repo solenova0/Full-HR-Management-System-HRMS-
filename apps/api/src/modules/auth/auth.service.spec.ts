@@ -61,6 +61,7 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    tenantSettings: { findUnique: jest.fn().mockResolvedValue({ features: {} }) },
   };
   const prisma = {
     user: {
@@ -86,6 +87,8 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
     signTenantSelectionToken: jest.fn(),
     signMfaChallengeToken: jest.fn().mockResolvedValue("mfa-challenge-token"),
     verifyMfaChallengeToken: jest.fn(),
+    signMfaEnrollmentToken: jest.fn().mockResolvedValue("mfa-enrollment-token"),
+    verifyMfaEnrollmentToken: jest.fn(),
     accessTtlSeconds: 900,
     mfaTtlSeconds: 300,
   };
@@ -100,6 +103,15 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const outbox = { emit: jest.fn().mockResolvedValue(undefined) };
+  const mfa = {
+    enrollInTransaction: jest.fn().mockResolvedValue({
+      secret: "JBSWY3DPEHPK3PXP",
+      otpauthUrl: "otpauth://totp/HRMS:owner@example.com?secret=JBSWY3DPEHPK3PXP",
+      expiresAt: new Date(Date.now() + 60_000),
+      issuer: "HRMS",
+    }),
+    confirmInTransaction: jest.fn().mockResolvedValue({ enabled: true, recoveryCodes: ["AAAA-BBBB"] }),
+  };
   const config = {
     get: jest.fn((key: string) => {
       if (key === "NODE_ENV") return "test";
@@ -118,8 +130,9 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
     {} as never,
     config as never,
     {} as never,
+    mfa as never,
   );
-  return { service, prisma, tenantPrisma, tx, session, crypto, audit, outbox };
+  return { service, prisma, tenantPrisma, tx, session, crypto, audit, outbox, mfa };
 }
 
 async function expectHttpError(promise: Promise<unknown>, status: number, code: string): Promise<void> {
@@ -391,6 +404,95 @@ describe("AuthService MFA challenges", () => {
       service.verifyMfa({ mfaToken: "expired-mfa-token", code: "123456" }),
       401,
       "INVALID_MFA_TOKEN",
+    );
+  });
+});
+
+describe("AuthService tenant MFA enforcement", () => {
+  const enrollmentPayload = {
+    sub: userId,
+    email,
+    tenantId,
+    membershipId,
+    type: "mfa_enroll" as const,
+  };
+
+  it("requires enrollment when the workspace mandates MFA for an unenrolled account", async () => {
+    const { service, tx, session } = makeHarness();
+    tx.tenantSettings.findUnique.mockResolvedValue({ features: { requireMfa: true } });
+    const result = await service.login({ email, password: "Password123!" });
+    expect(result).toEqual({
+      requiresMfaEnrollment: true,
+      enrollmentToken: "mfa-enrollment-token",
+      expiresIn: 300,
+    });
+    expect(session.signMfaEnrollmentToken).toHaveBeenCalledWith(userId, email, tenantId, membershipId);
+    expect(session.issueSession).not.toHaveBeenCalled();
+  });
+
+  it("continues normal login when the workspace does not mandate MFA", async () => {
+    const { service, session } = makeHarness();
+    const result = await service.login({ email, password: "Password123!" });
+    expect(result).toMatchObject({ accessToken: "access" });
+    expect(session.signMfaEnrollmentToken).not.toHaveBeenCalled();
+  });
+
+  it("begins required enrollment only for valid tenant-policy tokens", async () => {
+    const { service, session, tenantPrisma, mfa } = makeHarness();
+    session.verifyMfaEnrollmentToken.mockResolvedValue(enrollmentPayload);
+    const originalRun = tenantPrisma.run.getMockImplementation();
+    tenantPrisma.run.mockImplementation((tenantId: string, callback: (client: any) => unknown) => {
+      return originalRun!(tenantId, (client: any) => {
+        client.tenantSettings.findUnique.mockResolvedValue({ features: { requireMfa: true } });
+        return callback(client);
+      });
+    });
+    const result = await service.beginRequiredMfaEnrollment({ enrollmentToken: "mfa-enrollment-token" });
+    expect(result.secret).toBe("JBSWY3DPEHPK3PXP");
+    expect(mfa.enrollInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      { tenantId, userId, membershipId },
+    );
+
+    session.verifyMfaEnrollmentToken.mockResolvedValue(null);
+    await expectHttpError(
+      service.beginRequiredMfaEnrollment({ enrollmentToken: "bad-token-value" }),
+      401,
+      "INVALID_MFA_ENROLLMENT_TOKEN",
+    );
+  });
+
+  it("confirms required enrollment with a valid code and completes sign-in", async () => {
+    const { service, session, mfa, tenantPrisma } = makeHarness();
+    session.verifyMfaEnrollmentToken.mockResolvedValue(enrollmentPayload);
+    const originalRun = tenantPrisma.run.getMockImplementation();
+    tenantPrisma.run.mockImplementation((tenantId: string, callback: (client: any) => unknown) => {
+      return originalRun!(tenantId, (client: any) => {
+        client.tenantSettings.findUnique.mockResolvedValue({ features: { requireMfa: true } });
+        return callback(client);
+      });
+    });
+    const result = await service.confirmRequiredMfaEnrollment({
+      enrollmentToken: "mfa-enrollment-token",
+      code: "123456",
+    });
+    expect(mfa.confirmInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      { tenantId, userId, membershipId },
+      "123456",
+    );
+    expect(result.recoveryCodes).toEqual(["AAAA-BBBB"]);
+    expect(result.auth).toMatchObject({ accessToken: "access" });
+    expect(session.issueSession).toHaveBeenCalled();
+  });
+
+  it("rejects enrollment when the workspace policy is disabled", async () => {
+    const { service, session } = makeHarness();
+    session.verifyMfaEnrollmentToken.mockResolvedValue(enrollmentPayload);
+    await expectHttpError(
+      service.beginRequiredMfaEnrollment({ enrollmentToken: "mfa-enrollment-token" }),
+      403,
+      "MFA_NOT_REQUIRED",
     );
   });
 });

@@ -265,3 +265,12 @@ describe("MfaService", () => {
     );
   });
 });
+
+describe("MfaService tenant policy status", () => {
+  it("reports whether the workspace requires MFA", async () => {
+    const { service, tx } = makeHarness();
+    tx.tenantSettings.findUnique.mockResolvedValue({ features: { requireMfa: true } });
+    const status = await service.status(user);
+    expect(status.tenantRequired).toBe(true);
+  });
+});
