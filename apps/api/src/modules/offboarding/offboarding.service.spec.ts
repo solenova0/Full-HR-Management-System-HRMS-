@@ -277,6 +277,7 @@ describe("OffboardingService final settlement", () => {
     tenantId: user.tenantId,
     employeeId: instance.employeeId,
     status: "ACTIVE",
+    baseSalary: "6000.00",
     effectiveFrom: new Date("2024-01-01T00:00:00.000Z"),
     effectiveTo: null,
   };
@@ -345,6 +346,21 @@ describe("OffboardingService final settlement", () => {
         findUnique: jest.fn((args: { where: { id: string } }) => Promise.resolve(allPeriods.find((period) => period.id === args.where.id) ?? null)),
       },
       salaryComponent: { findMany: jest.fn().mockResolvedValue([component]) },
+      leaveBalance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            leaveTypeId: "lt-annual",
+            year: 2026,
+            entitledDays: "12",
+            accruedDays: "2",
+            carryOverDays: "1",
+            usedDays: "10",
+            pendingDays: "0",
+            adjustmentDays: "0",
+          },
+        ]),
+      },
+      leaveType: { findMany: jest.fn().mockResolvedValue([{ id: "lt-annual", code: "ANNUAL" }]) },
       employeeSalaryAssignment: {
         findMany: jest.fn().mockResolvedValue(options.assignment === undefined ? [assignment] : options.assignment ? [options.assignment] : []),
         findFirst: jest.fn().mockResolvedValue(options.assignment === undefined ? assignment : options.assignment),
@@ -380,6 +396,15 @@ describe("OffboardingService final settlement", () => {
       offboardingId: instance.id,
       employeeId: instance.employeeId,
       currency: "EUR",
+      finalSettlement: {
+        currency: "EUR",
+        baseSalary: "6000.00",
+        completedMonths: 35,
+        eligibleLeaveDays: "5.00",
+        leaveEncashment: { enabled: true, amount: "1000.00" },
+        gratuity: { enabled: true, eligible: true, amount: "17500.00" },
+        total: "18500.00",
+      },
     });
     expect(result.eligibleRuns).toHaveLength(1);
     expect(result.eligibleRuns[0]).toMatchObject({
