@@ -252,6 +252,7 @@ function SecurityTab() {
 function SessionsSection() {
   const queryClient = useQueryClient();
   const [revokeId, setRevokeId] = React.useState<string | null>(null);
+  const [revokeAllOpen, setRevokeAllOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const sessions = useQuery({
     queryKey: ["auth", "sessions"],
@@ -275,6 +276,20 @@ function SessionsSection() {
       await api.delete(`/auth/sessions/${revokeId}`);
       toast.success("Session revoked");
       setRevokeId(null);
+      await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeAll = async () => {
+    setBusy(true);
+    try {
+      await api.delete("/auth/sessions");
+      toast.success("Other sessions signed out");
+      setRevokeAllOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
     } catch (err) {
       toast.error(errorMessage(err));
@@ -318,7 +333,23 @@ function SessionsSection() {
             </div>
           ))
         )}
+        {rows.some((item) => !item.current) ? (
+          <div className="flex justify-end">
+            <Button variant="outline" size="sm" onClick={() => setRevokeAllOpen(true)}>
+              Sign out other sessions
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
+      <ConfirmDialog
+        open={revokeAllOpen}
+        onOpenChange={setRevokeAllOpen}
+        title="Sign out other sessions"
+        description="Every other device will be signed out immediately and their refresh tokens will no longer work."
+        confirmLabel={busy ? "Signing out…" : "Sign out other sessions"}
+        destructive
+        onConfirm={revokeAll}
+      />
       <ConfirmDialog
         open={Boolean(revokeId)}
         onOpenChange={(open) => {
