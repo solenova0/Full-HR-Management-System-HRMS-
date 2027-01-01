@@ -35,8 +35,8 @@ export function ErrorState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-6 py-10 text-center", className)}>
-      <AlertCircle className="h-6 w-6 text-destructive" />
+    <div role="alert" className={cn("flex flex-col items-center justify-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-6 py-10 text-center", className)}>
+      <AlertCircle aria-hidden="true" className="h-6 w-6 text-destructive" />
       <p className="text-sm font-medium text-destructive">{message}</p>
       {onRetry ? (
         <Button variant="outline" size="sm" onClick={onRetry}>
@@ -48,13 +48,19 @@ export function ErrorState({
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("h-5 w-5 animate-spin text-muted-foreground", className)} />;
+  return (
+    <Loader2
+      role="status"
+      aria-label="Loading"
+      className={cn("h-5 w-5 animate-spin text-muted-foreground", className)}
+    />
+  );
 }
 
 export function LoadingScreen({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-muted-foreground">
-      <Spinner className="h-6 w-6" />
+    <div role="status" aria-live="polite" className="flex min-h-screen flex-col items-center justify-center gap-3 text-muted-foreground">
+      <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" />
       <span className="text-sm">{label}</span>
     </div>
   );
@@ -82,7 +88,7 @@ export function FormRow({
       </label>
       {children}
       {help && !error ? <p className="text-xs text-muted-foreground">{help}</p> : null}
-      {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs font-medium text-destructive">{error}</p> : null}
     </div>
   );
 }
