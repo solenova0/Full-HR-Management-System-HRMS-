@@ -27,11 +27,11 @@ describe("Button", () => {
   it("supports asChild composition without adding a button type", () => {
     render(
       <Button asChild variant="outline">
-        <a href="/employees">Employees</a>
+        <a href="#help">Help</a>
       </Button>,
     );
-    const link = screen.getByRole("link", { name: "Employees" });
-    expect(link).toHaveAttribute("href", "/employees");
+    const link = screen.getByRole("link", { name: "Help" });
+    expect(link).toHaveAttribute("href", "#help");
     expect(link).not.toHaveAttribute("type");
     expect(link.className).toContain("border-input");
   });
