@@ -99,7 +99,7 @@ export const reportQuerySchema = z.object({
   ]),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  format: z.enum(["json", "csv"]).default("json"),
+  format: z.enum(["json", "csv", "xlsx", "pdf"]).default("json"),
 });
 export const createPlanSchema = z.object({
   name: z.string().trim().min(2).max(80),
