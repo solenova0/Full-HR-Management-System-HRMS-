@@ -490,6 +490,72 @@ export class ReportsService {
           rows,
         };
       }
+      if (query.type === "OFFBOARDING") {
+        const instances = await tx.offboardingInstance.findMany({
+          where: {
+            tenantId: user.tenantId,
+            lastWorkingDate: { gte: from, lte: to },
+            ...(scopeIds !== null ? { employeeId: { in: scopeIds } } : {}),
+          },
+          select: { id: true, employeeId: true, lastWorkingDate: true, reason: true, status: true, completedAt: true },
+          orderBy: { lastWorkingDate: "desc" },
+        });
+        const instanceIds = instances.map((instance) => instance.id);
+        const [tasks, interviews, employees] = await Promise.all([
+          instanceIds.length
+            ? tx.offboardingTask.findMany({
+                where: { tenantId: user.tenantId, offboardingId: { in: instanceIds } },
+                select: { offboardingId: true, status: true },
+              })
+            : Promise.resolve([]),
+          instanceIds.length
+            ? tx.exitInterview.findMany({
+                where: { tenantId: user.tenantId, offboardingId: { in: instanceIds } },
+                select: { offboardingId: true, rehireEligible: true },
+              })
+            : Promise.resolve([]),
+          this.employeeLookup(tx, user.tenantId, instances.map((instance) => instance.employeeId)),
+        ]);
+        const interviewByInstance = new Map(interviews.map((interview) => [interview.offboardingId, interview]));
+        const rows = instances.map((instance) => {
+          const employee = employees.get(instance.employeeId);
+          const instanceTasks = tasks.filter((task) => task.offboardingId === instance.id);
+          const completedTasks = instanceTasks.filter((task) => task.status === "COMPLETED").length;
+          const interview = interviewByInstance.get(instance.id);
+          return {
+            offboardingId: instance.id,
+            employeeId: instance.employeeId,
+            employeeNumber: employee?.employeeNumber ?? "",
+            employeeName: employee ? `${employee.firstName} ${employee.lastName}` : "Unknown",
+            lastWorkingDate: formatDateOnly(instance.lastWorkingDate),
+            reason: instance.reason,
+            status: instance.status,
+            completedAt: instance.completedAt ? instance.completedAt.toISOString() : null,
+            totalTasks: instanceTasks.length,
+            completedTasks,
+            progressPercent: instanceTasks.length > 0 ? Math.round((completedTasks / instanceTasks.length) * 100) : 0,
+            exitInterviewRecorded: Boolean(interview),
+            rehireEligible: interview?.rehireEligible ?? null,
+          };
+        });
+        const totalTasks = rows.reduce((sum, row) => sum + row.totalTasks, 0);
+        const completedTasks = rows.reduce((sum, row) => sum + row.completedTasks, 0);
+        return {
+          ...base,
+          summary: {
+            total: rows.length,
+            completed: rows.filter((row) => row.status === "COMPLETED").length,
+            inProgress: rows.filter((row) => row.status === "IN_PROGRESS").length,
+            pending: rows.filter((row) => row.status === "PENDING").length,
+            cancelled: rows.filter((row) => row.status === "CANCELLED").length,
+            totalTasks,
+            completedTasks,
+            exitInterviewsRecorded: rows.filter((row) => row.exitInterviewRecorded).length,
+            byStatus: countBy(rows.map((row) => row.status)),
+          },
+          rows,
+        };
+      }
       const [goals, reviews] = await Promise.all([
         tx.goal.findMany({
           where: {
