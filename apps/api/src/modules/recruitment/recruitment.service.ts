@@ -21,7 +21,8 @@ import { NumberSequenceService } from "../../common/number-sequence.service";
 import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
-import { addDays, parseDateOnly } from "../../common/utils";
+import { parseDateOnly } from "../../common/utils";
+import { OnboardingService } from "../onboarding/onboarding.service";
 import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 const CLOSED_APPLICATION_STAGES = new Set(["HIRED", "REJECTED", "WITHDRAWN"]);
@@ -55,6 +56,7 @@ export class RecruitmentService {
     private readonly sequences: NumberSequenceService,
     private readonly outbox: OutboxService,
     private readonly planLimits: PlanLimitsService,
+    private readonly onboarding: OnboardingService,
   ) {}
 
   private async validateRequisitionRefs(
@@ -981,54 +983,7 @@ export class RecruitmentService {
       if (hiredCount >= requisition.openings && requisition.status === "OPEN") {
         await tx.jobRequisition.update({ where: { id: requisition.id }, data: { status: "CLOSED" } });
       }
-      const templates = await tx.onboardingTemplate.findMany({
-        where: { tenantId: user.tenantId, isActive: true },
-        orderBy: { createdAt: "asc" },
-      });
-      const template =
-        templates.find((item) => item.departmentId && item.departmentId === employee.departmentId) ??
-        templates.find((item) => item.departmentId === null) ??
-        templates[0] ??
-        null;
-      let onboarding: Record<string, unknown> | null = null;
-      if (template) {
-        const templateTasks = await tx.onboardingTemplateTask.findMany({
-          where: { tenantId: user.tenantId, templateId: template.id },
-          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-        });
-        const instance = await tx.onboardingInstance.create({
-          data: {
-            tenantId: user.tenantId,
-            employeeId: employee.id,
-            templateId: template.id,
-            startDate: offer.startDate,
-            status: "PENDING",
-          },
-        });
-        if (templateTasks.length > 0) {
-          await tx.onboardingTask.createMany({
-            data: templateTasks.map((task) => ({
-              tenantId: user.tenantId,
-              onboardingId: instance.id,
-              title: task.title,
-              description: task.description,
-              category: task.category,
-              dueDate: addDays(offer.startDate, task.dueOffsetDays),
-              assigneeRole: task.assigneeRole,
-              status: "PENDING",
-              sortOrder: task.sortOrder,
-            })),
-          });
-        }
-        onboarding = {
-          id: instance.id,
-          employeeId: instance.employeeId,
-          templateId: instance.templateId,
-          startDate: instance.startDate,
-          status: instance.status,
-          taskCount: templateTasks.length,
-        };
-      }
+      const onboarding = await this.onboarding.autoCreateInstance(tx, user.tenantId, employee, "recruitment.hire");
       await this.audit.record(tx, {
         tenantId: user.tenantId,
         action: "employee.hired",
