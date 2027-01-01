@@ -1,7 +1,7 @@
 # Security
 
 This document records the implemented security controls, verification results,
-and residual risks for the HRMS. It reflects the code as of 2026-12-31.
+and residual risks for the HRMS. It reflects the code as of 2027-01-01.
 
 ## Architecture and trust boundaries
 
@@ -31,10 +31,10 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 | Rotation and reuse detection | `POST /auth/refresh` rotates the refresh token; reuse of a revoked/rotated token revokes the token family/session |
 | CSRF | `hrms_csrf` cookie + `X-CSRF-Token` header (timing-safe comparison) required on `/auth/refresh` and `/auth/logout`; CORS restricts credentialed origins |
 | Brute force | Per-IP rate limits on auth endpoints (login 60/5 min, register 30/10 min, resend-verification/forgot-password 20/10 min, etc.) via Redis with in-memory fallback, plus per-account failed-login lockout (5 attempts / 15 minutes by default; `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_LOCKOUT_MINUTES`) |
-| Sessions | Server-side `sessions` records, logout revocation, revocation on password reset/change and suspension |
+| Sessions | Server-side `sessions` records with `GET /auth/sessions` listing and `DELETE /auth/sessions/:id` revocation (current session cannot be revoked this way, 400); `DELETE /auth/sessions` signs out all other active sessions and revokes their refresh tokens; logout, password reset/change, and suspension revoke sessions |
 | Email verification / password reset | Single-use hashed opaque tokens with expiry (24h / 1h); login requires `emailVerifiedAt`; `POST /auth/resend-verification` invalidates prior unused verification tokens and sends a fresh link; dev-only tokens returned in response when `NODE_ENV !== production` |
 | Account lockout lifecycle | Failed password and MFA-code attempts increment per account; reaching the threshold returns `429 ACCOUNT_LOCKED` until expiry; successful password login, MFA verification, email verification, and password reset clear failed-attempt/lockout state |
-| MFA (TOTP) | Optional per-user TOTP (RFC 6238, SHA-1, 6 digits, 30-second step, ±1 window); enrollment secret stored AES-256-GCM encrypted (`ENCRYPTION_KEY`), confirmed with a live code before activation; login issues a 5-minute MFA challenge JWT instead of a session; used TOTP steps are recorded to block replay; 8 one-time recovery codes issued once and stored as SHA-256 hashes; disable/regenerate require current password plus TOTP or recovery code; all MFA events audited |
+| MFA (TOTP) | Per-user TOTP (RFC 6238, SHA-1, 6 digits, 30-second step, ±1 window), required when tenant settings `features.requireMfa=true` (login challenge mandatory; disable returns 409 `MFA_REQUIRED_BY_TENANT`); enrollment secret stored AES-256-GCM encrypted (`ENCRYPTION_KEY`), confirmed with a live code before activation; login issues a 5-minute MFA challenge JWT instead of a session; used TOTP steps are recorded to block replay; 8 one-time recovery codes issued once and stored as SHA-256 hashes; disable/regenerate require current password plus TOTP or recovery code; all MFA events audited |
 | Multi-tenant login | Selection token issued after password and email-verification checks when one email maps to multiple tenants |
 | Tenant suspension | Inactive tenant/membership/account checks on session validation/refresh |
 
@@ -43,7 +43,7 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 - Tokens are returned in development responses (`verificationToken`,
   `resetToken`, `invitationToken`) to make local testing possible; production
   mode omits them. Never run production with `NODE_ENV` other than `production`.
-- MFA secrets are encrypted with `ENCRYPTION_KEY`; rotating that key without re-enrollment invalidates existing TOTP enrollments. MFA is optional and per-user; tenant-enforced MFA policy is not implemented.
+- MFA secrets are encrypted with `ENCRYPTION_KEY`; rotating that key without re-enrollment invalidates existing TOTP enrollments. MFA is optional by default, but tenants can require enrollment through `features.requireMfa`.
 
 ## Authorization (RBAC and data scope)
 
@@ -52,7 +52,10 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 - `JwtAuthGuard` validates JWT signature/expiry and verifies the session and
   membership/user/tenant statuses.
 - `PermissionGuard` requires explicit permissions on routes; frontend route
-  hiding is not used as a security boundary.
+  hiding is not used as a security boundary. Controllers use `@RequirePermissions`
+  (all-of) or `@RequireAnyPermission` (any-of; used for attendance/leave read
+  scopes so self/team/tenant readers and managers are admitted at the route
+  boundary while services still enforce data scopes).
 - Services enforce data scopes (`SELF`, `TEAM`, `DEPARTMENT`, `LOCATION`,
   `TENANT`) for employees, attendance, leave, payroll/payslips, documents,
   performance, training, onboarding/offboarding, and reports.
@@ -148,8 +151,8 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
   is not routed by the default Caddy config. No bundled Prometheus/Grafana,
   alerting, or structured log shipping; configure external monitoring and log
   aggregation for production.
-- MFA is optional per user and not centrally enforced by tenant policy; see
-  Authentication limitations above.
+- MFA is optional by default and centrally enforceable per tenant via
+  `features.requireMfa`; see Authentication limitations above.
 
 ## Audit and logging
 
@@ -160,6 +163,25 @@ and residual risks for the HRMS. It reflects the code as of 2026-12-31.
 - Request correlation uses `X-Request-ID`; errors include `requestId`.
 - Passwords/tokens/secrets are not logged. Structured logging is minimal Nest
   logger output; shipping to a centralized log stack is an operational task.
+
+## Verification performed (2027-01-01 sessions/reporting/access pass)
+
+- `auth.service.spec.ts` (26 tests) covers active-session listing with current
+  marker, refusal to revoke the current session (400
+  `CANNOT_REVOKE_CURRENT_SESSION`), revocation of another active session with
+  refresh-token invalidation and `auth.session_revoked` audit, 404 for
+  unknown/revoked/expired sessions, and revoking all other active sessions with
+  audit count (0 revoked is a no-op). MFA tests cover tenant `requireMfa` login
+  enforcement and `MFA_REQUIRED_BY_TENANT` disenrollment denial.
+- `access.service.spec.ts` (6 tests) covers tenant/self/team/department/location
+  scopes, nested reporting/department traversal, missing-employee fallbacks,
+  and `EMPLOYEE_OUT_OF_SCOPE` denial.
+- `route-permissions.spec.ts` (29 tests) verifies attendance/leave any-of
+  route permissions and that every module route handler declares permission
+  metadata except intentionally authenticated self-service `GET /employees/me`.
+- `notifications.service.spec.ts` and `settings.service.spec.ts` cover
+  ownership/recipient validation and settings audit diffs; full local run on
+  2027-01-01 passed API 31 suites/202 tests and web 17 files/59 tests.
 
 ## Verification performed (2026-12-31 MFA pass)
 

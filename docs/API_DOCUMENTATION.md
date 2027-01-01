@@ -54,7 +54,10 @@ shared Zod schemas from `packages/contracts`; unknown fields are rejected.
 | GET | `/auth/me` | Bearer | Current user, tenant, roles, permissions, employee link |
 | PATCH | `/auth/me` | Bearer | Update own profile (`firstName`, `lastName`, `phone`, `locale`) |
 | POST | `/auth/change-password` | Bearer | Change password and revoke other sessions |
-| GET | `/auth/mfa/status` | Bearer | Current MFA enabled/pending status and remaining recovery codes |
+| GET | `/auth/sessions` | Bearer | List active sessions for the current user with `current` marker |
+| DELETE | `/auth/sessions/:id` | Bearer | Revoke one other active session (current session returns 400 `CANNOT_REVOKE_CURRENT_SESSION`; unknown/inactive 404 `SESSION_NOT_FOUND`) |
+| DELETE | `/auth/sessions` | Bearer | Revoke all other active sessions and their refresh tokens; returns `{ revoked }` |
+| GET | `/auth/mfa/status` | Bearer | Current MFA enabled/pending status, tenant requirement flag, and remaining recovery codes |
 | POST | `/auth/mfa/enroll` | Bearer | Generate and store an encrypted pending TOTP secret; returns `secret`, `otpauthUrl`, `expiresAt` |
 | POST | `/auth/mfa/confirm` | Bearer | Confirm a 6-digit TOTP code; enables MFA and returns one-time recovery codes |
 | POST | `/auth/mfa/disable` | Bearer | Disable MFA after verifying current password plus TOTP/recovery code |
@@ -185,8 +188,8 @@ rest and projected/masked unless the caller has the required permission/scope.
 
 | Method | Path | Permission | Description |
 |---|---|---|---|
-| GET | `/payroll/rules` | `payroll:read_all` | Active versioned rules (currency, rounding, proration, overtime, tax policy) |
-| PUT | `/payroll/rules` | `payroll:manage` | Create new rule version |
+| GET | `/payroll/rules` | `payroll:read_all` | Active versioned rules (currency, rounding, proration, overtime, tax policy, final-settlement policy) |
+| PUT | `/payroll/rules` | `payroll:manage` | Create new rule version (including `finalSettlement` policy: leave encashment/gratuity switches, days per year, eligibility months) |
 | GET/POST/PATCH/DELETE | `/payroll/components(/:id)` | `payroll:read_all` / `payroll:manage` | Salary components |
 | GET/POST/PATCH/DELETE | `/payroll/structures(/:id)` | `payroll:read_all` / `payroll:manage` | Salary structures |
 | GET | `/payroll/assignments` | `payroll:read_self` / scoped | Salary assignments |
@@ -203,6 +206,7 @@ rest and projected/masked unless the caller has the required permission/scope.
 | GET/POST | `/payroll/runs/:id/adjustments` | `payroll:read_all` / `payroll:manage` | Adjustments (optional `componentId`, `description`, `amount`, `kind`, `reason`) |
 | DELETE | `/payroll/runs/:id/adjustments/:adjustmentId` | `payroll:manage` | Remove adjustment |
 | GET | `/payroll/payslips`, `/payroll/payslips/:id` | `payroll:read_self` | Payslips with self/team/tenant scope |
+| GET | `/payroll/payslips/:id/pdf` | `payroll:read_self` | Download an issued payslip as a PDF document (`application/pdf`, private no-store) |
 
 Run state transitions: `DRAFT → CALCULATED → PENDING_APPROVAL → APPROVED → FINALIZED`,
 with `CANCELLED` for non-finalized runs.
@@ -216,7 +220,10 @@ Requisitions, candidates, applications, interviews, offers:
 `POST /recruitment/interviews/:id/feedback`, `GET/POST /recruitment/offers`,
 `POST /recruitment/offers/:id/send`, `POST /recruitment/offers/:id/decision`,
 `POST /recruitment/offers/:id/hire` (permission `recruitment:hire`).
-Hiring an accepted offer creates an employee record and employment history.
+Hiring an accepted offer creates an employee record and employment history and
+automatically provisions an onboarding instance from the default template when
+one exists. Direct `POST /employees` creation uses the same onboarding
+provisioning helper.
 
 ## Onboarding and offboarding
 
@@ -244,11 +251,17 @@ OFFBOARDING_CANCELLED`; the response returns the offboarding detail with
 `exitInterview.conductedBy`. List responses include an `exitInterview` summary
 (`offboardingId`, `interviewDate`, `rehireEligible`) or `null`.
 
-Final settlement exposes manual payroll adjustments linked to an offboarding
-instance. `GET` returns `{ offboardingId, employeeId, currency, eligibleRuns,
-adjustments }`, where eligible runs are editable (`DRAFT`, `CALCULATED`,
-`FAILED`) runs for `OPEN` periods where the employee was employed and had an
-active overlapping salary assignment. `POST` accepts `{ payrollRunId,
+Final settlement exposes a statutory estimate plus manual payroll adjustments
+linked to an offboarding instance. `GET` returns `{ offboardingId, employeeId,
+currency, finalSettlement, eligibleRuns, adjustments }`. `finalSettlement` is
+computed from the employee's active salary, service length, current-year leave
+balances (excluding unpaid leave types and negative balances), and the active
+payroll rules `finalSettlement` policy; it contains `baseSalary`,
+`completedMonths`, `completedYears`, `leaveBalanceYear`, `eligibleLeaveDays`,
+`dailyRate`, `leaveEncashment`, `gratuity` (`enabled`/`eligible`/`amount`), and
+`total` with 2-decimal money strings. Eligible runs are editable (`DRAFT`,
+`CALCULATED`, `FAILED`) runs for `OPEN` periods where the employee was employed
+and had an active overlapping salary assignment. `POST` accepts `{ payrollRunId,
 componentId?, description, amount, kind: "ADDITION"|"DEDUCTION", reason }` and
 creates a `payroll_adjustments` row with `offboardingId`; `DELETE` removes a
 linked adjustment from a non-locked run. Create/delete reset `CALCULATED`/`FAILED`
@@ -258,8 +271,9 @@ runs to `DRAFT` and audit `payroll_adjustment.created`/`.deleted` with
 OFFBOARDING_CANCELLED`, `409 PAYROLL_PERIOD_CLOSED`, `409
 EMPLOYEE_NOT_ELIGIBLE_FOR_PAYROLL_RUN`, and `409 PAYROLL_RUN_LOCKED`.
 `payroll_officer` also holds `onboarding:read` to view the offboarding checklist
-without granting `hr_manager` payroll access. Automatic statutory final
-settlement formulas are not calculated (KI-010).
+without granting `hr_manager` payroll access. The estimate is advisory and
+configurable; formulas still require validation against the authoritative SRS
+(KI-010 residual note).
 
 ## Performance and training
 
@@ -321,10 +335,10 @@ the worker (`MAIL_TRANSPORT=log` or `smtp`).
 | Method | Path | Permission | Description |
 |---|---|---|---|
 | GET | `/reports/dashboard` | `report:read` | Role-aware aggregates |
-| GET | `/reports/run?type=...` | `report:read` | Run one of `HEADCOUNT`, `TURNOVER`, `ATTENDANCE`, `LEAVE`, `PAYROLL`, `RECRUITMENT`, `TRAINING`, `PERFORMANCE`; optional `format=csv` |
-| POST/GET | `/reports/exports` | `report:export` / `report:read` | Generate/list stored exports |
+| GET | `/reports/run?type=...` | `report:read` | Run one of `HEADCOUNT`, `TURNOVER`, `ATTENDANCE`, `LEAVE`, `PAYROLL`, `RECRUITMENT`, `TRAINING`, `PERFORMANCE`, `OFFBOARDING`; `format=json|csv|xlsx|pdf` (CSV/JSON inline envelope; XLSX/PDF streamed inline) |
+| POST/GET | `/reports/exports` | `report:export` / `report:read` | Generate/list stored exports (`format`: `csv`/`xlsx`/`pdf`) |
 | GET | `/reports/exports/:id` | `report:read` | Export metadata |
-| GET | `/reports/exports/:id/download` | `report:export` | Download completed CSV export |
+| GET | `/reports/exports/:id/download` | `report:export` | Download completed export (CSV/XLSX/PDF, streamed with private no-store headers) |
 | GET | `/audit-logs`, `/audit-logs/:id` | `audit:read` | Audit query |
 | GET | `/audit-logs/verify` | `audit:read` | Verify per-tenant audit hash chain |
 | GET/PATCH | `/settings` | `settings:read` / `settings:manage` | Tenant profile, localization, features, branding |

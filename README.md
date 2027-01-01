@@ -18,14 +18,20 @@ lockout, and resend verification. The 2026-12-31 pass added optional TOTP MFA
 settings enrollment UI), synchronous malware scanning with quarantine and
 fail-closed default (built-in heuristics or optional ClamAV), and automated
 backup restore verification (`verify-backup.sh` + scheduled CI workflow).
-Remaining Medium/Low items are tracked in
+The 2027-01-01 pass added payslip PDFs, PDF/XLSX report exports and inline
+downloads, an offboarding report, automatic onboarding provisioning on direct
+employee creation, a configurable statutory final-settlement estimate, active
+session listing/revocation (including sign out of all other sessions), tenant-
+enforced MFA policy, stricter route-level permission metadata for attendance and
+leave, accessibility fixes, and broader API/web unit tests. Remaining Medium/Low
+items are tracked in
 [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The authoritative SRS was never
 supplied, so SRS-specific mapping remains `BLOCKED` (the master prompt and
 design docs are the working baseline).
 
-- Build (4/4), lint (6/6), typecheck (6/6), Prisma validate, web utility tests,
-  and unit tests passed on 2026-12-31: API 17 suites / 102 tests, web 4 files /
-  15 tests (117 total). Playwright E2E baseline passed 7/7 on 2026-12-29; the
+- Build (4/4), lint (6/6), typecheck (6/6), Prisma validate, Compose config,
+  and unit tests passed on 2027-01-01: API 31 suites / 202 tests, web 17 files /
+  59 tests (261 total). Playwright E2E baseline passed 7/7 on 2026-12-29; the
   MFA challenge UI spec was added and full E2E/quarantine live checks require
   running services.
   Production dependency audit, Compose config, worker scheduled-job smoke,
@@ -36,11 +42,14 @@ design docs are the working baseline).
 - Core workflows verified live: registration, invitations, auth/RBAC/tenant
   isolation (email-verification gate, resend invalidation, per-account
   lockout), employees, attendance, leave, payroll (separation of duties,
-  finalize, payslips, linked adjustments), recruitment/hire,
-  onboarding/offboarding (exit interviews, manual final-settlement
-  adjustments), performance, training, documents, reports, notifications,
-  settings, billing plans, audit. MFA, malware scanning/quarantine, and backup
-  verification have unit/script/workflow coverage added on 2026-12-31.
+  finalize, payslips/PDFs, linked adjustments), recruitment/hire,
+  onboarding/offboarding (automatic onboarding provisioning, exit interviews,
+  manual linked adjustments, configurable statutory final-settlement estimate),
+  performance, training, documents, reports (all nine types incl. offboarding;
+  CSV/JSON/XLSX/PDF), notifications, settings, billing plans, audit, and
+  active-session management. MFA (including tenant policy), malware
+  scanning/quarantine, and backup verification have unit/script/workflow
+  coverage through 2027-01-01.
 - See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md),
   [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md), and
   [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md).
@@ -52,7 +61,7 @@ design docs are the working baseline).
 - **API/Worker:** NestJS, REST under `/api/v1`, Prisma ORM, PostgreSQL 17,
   Redis 7/BullMQ, `@nestjs/schedule` cron jobs in the worker, Prometheus metrics
   (`prom-client`), Swagger at `/api/docs`, Argon2id, JWT access + rotating refresh
-  cookie + CSRF header, optional TOTP MFA, built-in/ClamAV document malware
+  cookie + CSRF header, TOTP MFA with tenant policy, built-in/ClamAV document malware
   scanning with quarantine.
 - **Web hardening:** nonce-based CSP and security headers in Next 16
   `src/proxy.ts`; Caddy adds Permissions-Policy and HTTPS-only HSTS.
@@ -176,8 +185,11 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
   codes lock the account after `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` (default 5) for
   `AUTH_LOCKOUT_MINUTES` (default 15); verification and password reset clear
   lockout state; `POST /auth/resend-verification` and login UI resend links.
-  Optional TOTP MFA adds a `POST /auth/mfa/verify` login challenge and
-  enrollment/disable/recovery-code endpoints plus Settings UI.
+  TOTP MFA adds a `POST /auth/mfa/verify` login challenge, enrollment/disable/
+  recovery-code endpoints and Settings UI; tenant `features.requireMfa` policy
+  is enforced at login and blocks disenrollment. Active sessions are listed at
+  `GET /auth/sessions` and can be revoked individually or all others via
+  `DELETE /auth/sessions`.
 - **Document malware scanning:** uploads are scanned synchronously by
   `MALWARE_SCANNER=builtin|clamav|disabled` (builtin default: EICAR, executable
   headers, PDF active content, OOXML macros; `clamav` streams to a configured
@@ -217,8 +229,8 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 3. Address or formally accept remaining Medium/Low items in
    `docs/KNOWN_ISSUES.md` (external Prometheus/Grafana/alerting and log
    shipping, expanded automated integration/security/concurrency suites,
-   XLSX/PDF exports and payslip PDFs, per-workflow E2E coverage).
-4. Execute the new MFA/malware/backup-verify workflows and E2E specs against
+   per-workflow E2E coverage and an automated accessibility audit).
+4. Execute the MFA/malware/backup-verify workflows and E2E specs against
    running services/staging, and complete a fresh-deploy check of all six
    migrations.
 

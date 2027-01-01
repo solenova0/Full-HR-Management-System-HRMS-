@@ -1,13 +1,17 @@
 # Project Audit — Full HR Management System (HRMS)
 
 **Original audit date:** 2026-12-21 (empty repository, pre-implementation)
-**Refreshed audit date:** 2026-12-31 (MFA, malware scanning, and backup verification pass)
+**Refreshed audit date:** 2027-01-01 (sessions, reporting/PDF exports, statutory final settlement, accessibility and test coverage pass)
 **Repository:** `/home/solana/Documents/Full-HR-Management-System-HRMS-`
 **Remote:** `https://github.com/solenova0/Full-HR-Management-System-HRMS-.git`
 **Branch:** `main`
 **Status:** Core implementation complete and functionally verified; conditional
 staging readiness. MFA, malware scanning/quarantine, and automated backup
-verification added 2026-12-31. SRS mapping still `BLOCKED`.
+verification were added 2026-12-31; the 2027-01-01 pass added payslip/report
+PDF and XLSX exports, automatic onboarding provisioning, a configurable
+statutory final-settlement estimate, offboarding reports, active-session
+management/revocation, tenant-enforced MFA policy, route permission hardening,
+and 261 unit/component tests. SRS mapping still `BLOCKED`.
 
 ---
 
@@ -23,10 +27,11 @@ verification added 2026-12-31. SRS mapping still `BLOCKED`.
   API workflow/negative checks against PostgreSQL/Redis.
 - Documentation review and traceability refresh on 2026-12-26; refreshed again
   2026-12-31 after MFA, malware scanning, and backup verification changes.
-- Latest local verification (2026-12-31): `pnpm build` 4/4, `pnpm lint` 6/6,
-  `pnpm typecheck` 6/6, `pnpm test` API 17 suites/102 tests + web 4 files/15
-  tests (117 total), Prisma validate passed, backup scripts `bash -n` passed;
-  E2E/live-service drills not re-run because local services were not running.
+- Latest local verification (2027-01-01): `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, `pnpm test` API 31 suites/202 tests + web 17 files/59
+  tests (261 total), Prisma validate and `docker compose config -q` passed;
+  E2E/live-service drills were not re-run because local services were not
+  running.
 - Original 2026-12-21 audit found an empty repository (zero commits/files); all
   current functionality was added afterward.
 
@@ -53,8 +58,8 @@ verification added 2026-12-31. SRS mapping still `BLOCKED`.
 | Git | Branch `main`; milestone commits include auth hardening, offboarding, MFA, malware scan, and backup verification (see `git log`) |
 | CI workflows | Quality/E2E, Docker build/push, production audit + Gitleaks, and scheduled backup verification workflows present |
 | Dependency manifests | Root + workspace `package.json`, `pnpm-lock.yaml`; transitive security overrides |
-| Tests | API Jest 17 suites/102 tests; web Vitest 4 files/15 tests (117 total); Playwright baseline 7/7 on 2026-12-29 (MFA UI test added, full E2E re-run pending services) |
-| Documentation | Full docs set + QA/completion reports present; refreshed 2026-12-31 |
+| Tests | API Jest 31 suites/202 tests; web Vitest 17 files/59 tests (261 total); Playwright baseline 7/7 on 2026-12-29 (MFA UI test added, full E2E re-run pending services) |
+| Documentation | Full docs set + QA/completion reports present; refreshed 2027-01-01 |
 | Database | Prisma schema with forced RLS/composite FKs/partial indexes/exclusion constraint, six migrations (through MFA and document malware scan), seed |
 | Environment/config | `.env.example` complete for API/web/worker/storage/mail/queue; local-only defaults |
 
@@ -98,10 +103,13 @@ name unset for existing-container compatibility.
   role-specific browser UIs.
 
 ### Partial
-- Reports CSV/JSON exports work; XLSX/PDF and PDF payslips absent (KI-008/009).
-- Onboarding auto-created on recruitment hire in code; not asserted live; no
-  auto-onboarding for direct employee creation; automatic statutory
-  final-settlement calculation not modeled (manual linked adjustments exist).
+- Report exports now support JSON/CSV/XLSX/PDF (stored and inline) and payslips
+  have a PDF download endpoint; report generation remains synchronous and PDF
+  layouts are minimal (KI-008/009 resolved).
+- Onboarding is auto-provisioned on recruitment hire and direct employee
+  creation; offboarding exposes a configurable statutory final-settlement
+  estimate plus manual linked adjustments; formulas are advisory/defaults
+  pending an authoritative SRS (KI-010 resolved with residual note).
 - Audit hash-chain verify endpoint works; tamper simulation not tested.
 - Malware scanning is synchronous at upload (built-in heuristics or ClamAV),
   not an asynchronous/background rescan pipeline; live ClamAV/S3 quarantine
@@ -116,10 +124,10 @@ name unset for existing-container compatibility.
 ### Not implemented (documented in `docs/KNOWN_ISSUES.md`)
 - Automated integration/authorization/tenant-isolation/concurrency/failure-
   injection/load suites and coverage thresholds.
-- PDF payslips and XLSX/PDF exports.
 - Centralized monitoring/alerting/log shipping.
 - Production/staging deployment with managed services and TLS domain.
-- Tenant-enforced MFA policy/WebAuthn/SSO (user-level TOTP MFA is implemented).
+- WebAuthn/SSO (TOTP MFA is implemented and tenant policy `features.requireMfa`
+  is enforced).
 
 ### Externally dependent
 - Authoritative SRS not supplied.
@@ -136,11 +144,11 @@ name unset for existing-container compatibility.
 | Limited automated integration/security coverage | Regressions | Unit + smoke E2E + manual QA evidence; add committed integration/authz/isolation/concurrency suites and coverage gates |
 | Backup verification workflow unexecuted | Restore path regressions | `verify-backup.sh` and daily CI workflow added; monitor first runs; retain manual drills |
 | Malware scanner heuristics only | Evasion risk | Heuristics cover EICAR/executable/PDF/OOXML; run `MALWARE_SCANNER=clamav` for untrusted deployments and monitor scanner failures |
-| Tenant-enforced MFA absent | Policy uniformity | Per-user optional TOTP MFA implemented; enforce tenant policy as future feature |
+| MFA enrollment/encryption key rotation | Enrollment/key lifecycle | TOTP MFA implemented with tenant `features.requireMfa` policy; document key-rotation re-enrollment |
 | No metrics/alerting stack | Operational visibility | Opt-in `/metrics` + structured logs; external Prometheus/Grafana/alerting and log shipping still operational tasks (KI-006) |
 | 8 moderate dev/build advisories | Supply chain (non-prod) | Prod audit clean; upgrade/replace as available; full audit tracked |
 | Worker/S3/Compose runtime unverified | Integration breakage in deployment | Run worker tests, Compose stack, staging deployment |
-| Limited UI/a11y tests | UI regressions/accessibility | Smoke E2E only; add per-workflow Playwright + axe |
+| Limited UI/a11y tests | UI regressions/accessibility | 17 Vitest files/59 tests + accessibility fixes added 2027-01-01; add per-workflow Playwright + axe |
 | Floating image tags/local credentials | Reproducibility/security | Pin tags in production, override credentials via secret manager |
 
 ---
@@ -153,8 +161,9 @@ forced RLS + composite FKs, encrypted sensitive fields/masked bank display,
 audit logging/hash chain, upload MIME/size/magic-byte validation, private
 storage with access logs, RFC 7807 errors, CORS allowlist, Helmet headers,
 nonce-based web CSP/security headers, email-verification login gate with resend,
-per-account lockout, optional TOTP MFA with encrypted secrets/recovery codes,
-malware scanning with fail-closed default and quarantine download blocking,
+per-account lockout, TOTP MFA with encrypted secrets/recovery codes and tenant
+`requireMfa` policy, active-session listing/revocation/sign-out-all, malware
+scanning with fail-closed default and quarantine download blocking,
 no committed secrets (Gitleaks clean), production dependency audit clean.
 
 **Negative checks passed:** unauthenticated 401; employee/manager 403
@@ -192,7 +201,8 @@ checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 3. Add automated integration/tenant-isolation/authorization/concurrency suites
    and coverage gates; expand Playwright per-workflow specs.
 4. Address remaining Medium/Low items: external metrics/alerting/log shipping,
-   PDF/XLSX exports, tenant-enforced MFA, staging-scale restore drill.
+   automated integration/accessibility suites, staging-scale restore drill, and
+   SRS validation of final-settlement formulas.
 5. Deploy to staging with managed services + TLS; run backup/restore drill;
    production sign-off.
 
@@ -202,13 +212,13 @@ checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 
 | Document | Status |
 |---|---|
-| `docs/PROJECT_AUDIT.md` | Refreshed 2026-12-31 |
+| `docs/PROJECT_AUDIT.md` | Refreshed 2027-01-01 |
 | `docs/MASTER_PROMPT.md`, `docs/QA_AUDIT_PROMPT.md` | Preserved |
 | `docs/SRS.md` | Placeholder — SRS not received (`BLOCKED`) |
 | `docs/ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `IMPLEMENTATION_PLAN.md` | Present; implementation aligns with design |
 | `docs/REQUIREMENTS_TRACEABILITY.md` | Updated with statuses/evidence (`VERIFIED`/`TESTED`/`IMPLEMENTED`/`IN_PROGRESS`/`NOT_STARTED`/`BLOCKED`) |
 | `docs/API_DOCUMENTATION.md`, `SECURITY.md`, `TESTING.md`, `DEPLOYMENT.md`, `KNOWN_ISSUES.md` | Created/maintained |
-| `docs/DEVELOPMENT_LOG.md` | Updated 2026-12-31 |
+| `docs/DEVELOPMENT_LOG.md` | Updated 2027-01-01 |
 | `docs/FINAL_QA_REPORT.md`, `FINAL_COMPLETION_REPORT.md` | Created with actual counts and severities |
 | `README.md` | Refreshed with status, quick start, operations, docs |
 
@@ -220,10 +230,9 @@ checks. See `docs/SECURITY.md` and `docs/FINAL_QA_REPORT.md`.
 PRODUCTION-VERIFIED.**
 
 - Core modules implemented and live-verified; no Critical/High defects found.
-- Build/lint/typecheck/unit (117 tests), Prisma validate, and script syntax
-  checks passed 2026-12-31; E2E (7/7), audit/Gitleaks/Compose config, and
-  manual backup-restore passed through 2026-12-29 (new E2E/backup checks pending
-  running services).
+- Build/lint/typecheck/unit (261 tests), Prisma validate, and Compose config
+  checks passed 2027-01-01; E2E (7/7), audit/Gitleaks, and manual backup-restore
+  passed through 2026-12-29 (new E2E/backup checks pending running services).
 - SRS remains `BLOCKED`; architecture approval was never explicitly recorded.
 - Medium/Low gaps and production/staging verification items remain in
   `docs/KNOWN_ISSUES.md`, `docs/FINAL_QA_REPORT.md`, and

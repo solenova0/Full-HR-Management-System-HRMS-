@@ -1,11 +1,13 @@
 # Final QA and Release Audit Report
 
 **Audit date:** 2026-12-26
-**Latest addendum:** 2026-12-31 (MFA, malware scanning/quarantine, and backup
-verification pass; see updated sections 4–9 below)
+**Latest addendum:** 2027-01-01 (sessions, PDF/XLSX exports, statutory final
+settlement, offboarding report, accessibility and test expansion; see updated
+sections 4–9 below)
 **Auditor:** Independent QA/security review pass executed in the repository
-**Release candidate:** `main` through the 2026-12-31 commits (MFA, document
-malware scanning, backup verification automation)
+**Release candidate:** `main` through the 2027-01-01 commits (MFA, document
+malware scanning, backup verification, PDF/XLSX exports, statutory final
+settlement, session management, offboarding report, accessibility/test pass)
 **Verdict:** **Conditionally ready for non-production/staging validation.**
 No Critical or High severity application defects were found in the executed
 checks. Medium/low limitations remain and are listed below; the release should
@@ -79,21 +81,21 @@ subscription; health endpoints; backup and restore.
 
 ## 4. Automated tests (executed)
 
-Latest executed results (2026-12-31 unless noted):
+Latest executed results (2027-01-01 unless noted):
 
 | Suite | Command | Result |
 |---|---|---|
 | Build | `pnpm build` | 4/4 tasks passed |
 | Lint | `pnpm lint` | 6/6 tasks passed |
 | Typecheck | `pnpm typecheck` | 6/6 tasks passed |
-| Unit | `pnpm test` | API 17 suites / 102 tests, web 4 files / 15 tests (117 total) passed 2026-12-31; baseline 2026-12-29 counted 77 |
+| Unit | `pnpm test` | API 31 suites / 202 tests, web 17 files / 59 tests (261 total) passed 2027-01-01; baseline 2026-12-29 counted 77 |
 | E2E | `pnpm test:e2e` | 7/7 passed 2026-12-29 (smoke/offboarding/auth-security); MFA challenge UI spec added 2026-12-31, not yet executed (services not running) |
-| Schema | `prisma validate` | Valid 2026-12-31 (`DocumentScanStatus`/quarantine/MFA schema) |
+| Schema | `prisma validate` | Valid 2027-01-01 (`DocumentScanStatus`/quarantine/MFA schema) |
 | Migrations | Fresh deploy | Four migrations deployed to scratch DB 2026-12-29; MFA (`20261231000000_mfa`) and malware (`20261231010000_document_malware_scan`) added 2026-12-31, fresh-deploy pending |
 | Backup verification | `bash -n infra/scripts/*.sh`; `verify-backup.sh`; workflow | Script syntax passed 2026-12-31; manual `backup.sh`+`restore.sh` drill restored 38 tenants / 1 migration on 2026-12-26; automated verify script/workflow added, live execution pending |
 | Audit | `pnpm audit --prod --audit-level high` | No known vulnerabilities (last run 2026-12-27) |
 | Secret scan | Gitleaks v8.28.0 with `.gitleaks.toml` | No leaks (last run 2026-12-26; rerun before release) |
-| Compose | `docker compose config -q` | Valid (re-checked 2026-12-31) |
+| Compose | `docker compose config -q` | Valid (re-checked 2027-01-01) |
 | API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
 | Web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
 
@@ -121,8 +123,16 @@ Latest executed results (2026-12-31 unless noted):
   malware scanning/quarantine (built-in heuristics + ClamAV client, fail-closed
   default, download blocking, scan status UI); automated backup restore
   verification script and scheduled workflow; documentation/evidence refresh.
-- New unit coverage: auth 3 suites/30 tests, documents 5 suites/21 tests; web
-  utility status-tone assertions. Full unit total 117 tests.
+- **2027-01-01:** payslip PDFs (`GET /payroll/payslips/:id/pdf`), report
+  JSON/CSV/XLSX/PDF exports and inline downloads, offboarding report, automatic
+  onboarding provisioning on direct employee creation, configurable statutory
+  final-settlement estimate and payroll-rule editing, active-session listing /
+  individual revocation / sign out all other sessions, tenant MFA policy made
+  effective, route-level `@RequireAnyPermission` for attendance/leave, UI
+  accessibility fixes, and expanded tests. New unit/component coverage brings
+  totals to API 31 suites/202 tests and web 17 files/59 tests (261 total).
+- Prior new unit coverage: auth 3 suites/30 tests, documents 5 suites/21 tests;
+  web utility status-tone assertions (117 tests at 2026-12-31).
 
 ## 6. Findings by severity (open)
 
@@ -142,8 +152,8 @@ Latest executed results (2026-12-31 unless noted):
   default, unit tests (KI-003 resolved with residual notes).
 - M-05 Production hardening gaps: no CSP, MFA, account lockout, login email
   verification. **Resolved:** CSP/headers 2026-12-27, email verification and
-  lockout 2026-12-29, optional TOTP MFA 2026-12-31 (KI-005 resolved with
-  residual notes).
+  lockout 2026-12-29, TOTP MFA 2026-12-31, tenant MFA policy and session
+  management 2027-01-01 (KI-005 resolved with residual notes).
 - M-06 No `/metrics`/alerting/log shipping bundled. **Narrowed:** token-protected
   `/metrics` implemented 2026-12-27; external Prometheus/Grafana/alerting and
   log shipping remain operational tasks (KI-006). Dev-only transitive advisories
@@ -154,12 +164,13 @@ Latest executed results (2026-12-31 unless noted):
   full stack still not executed in GitHub/staging.
 
 **Low:** PDF payslips (KI-008), XLSX/PDF report exports (KI-009), auto-onboarding
-on direct employee creation and automatic statutory final settlement (KI-010),
-incomplete UI accessibility/role-polish tests (KI-012), floating image tags and
-local default credentials in Compose (KI-014), service-level permission checks
-on some read routes (KI-016). Exit interviews/final settlement, scheduled jobs,
-seat limit enforcement, and tenant-enforcement MFA are no longer open gaps
-(for MFA, tenant policy remains future scope).
+on direct employee creation and statutory final-settlement estimate (KI-010),
+and service-level permission checks (KI-016) were **resolved 2027-01-01**
+(residual notes remain in `KNOWN_ISSUES.md`). Incomplete UI accessibility/
+role-polish tests (KI-012, now narrowed with 59 web tests/accessibility fixes),
+floating image tags and local default credentials in Compose (KI-014) remain
+open. Exit interviews/final settlement, scheduled jobs, seat limit enforcement,
+and tenant-enforced MFA are no longer open gaps.
 
 **Informational:** Local QA created extra test tenants in the development
 database; demo seed password is local-only; some API list responses are
@@ -176,8 +187,8 @@ contract.
   committed; Gitleaks clean; production seed guarded.
 - **Auth/authz:** Argon2id, JWT access, rotating refresh with CSRF, RBAC,
   scopes, separation of duties; negative checks passed (section 3); email
-  verification/lockout and optional TOTP MFA added (live MFA enrollment pending
-  services).
+  verification/lockout and TOTP MFA added; tenant MFA policy and session
+  management added 2027-01-01 (live MFA enrollment pending services).
 - **Tenant isolation:** forced RLS + composite keys + tenant-local context;
   live cross-tenant reads returned 404.
 - **Storage:** private local/S3 drivers, magic-byte checks, access logs;

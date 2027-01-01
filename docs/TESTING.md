@@ -1,32 +1,31 @@
 # Testing and QA Evidence
 
-**Last executed:** 2026-12-31 full local quality run (`pnpm build` 4/4,
-`pnpm lint` 6/6, `pnpm typecheck` 6/6, `pnpm test` API 17 suites/102 tests +
-web 4 files/15 tests = 117 total, `prisma validate`, `docker compose config -q`,
-and `bash -n` on backup/restore/verify scripts all passed). E2E and live-service
-checks were not re-run because local Postgres/Redis/API services were not
-running; the latest E2E run remains 2026-12-29 (7/7). Environment/tooling: Node
-26.10.0, pnpm 10.34.10. Prior OFF-003 final-settlement, OFF-002
-exit-interviews, 2026-12-27 hardening, and 2026-12-26 baseline QA rows are
-retained as historical evidence.
+**Last executed:** 2027-01-01 full local quality run (`pnpm build` 4/4,
+`pnpm lint` 6/6, `pnpm typecheck` 6/6, `pnpm test` API 31 suites/202 tests +
+web 17 files/59 tests = 261 total, `prisma validate`, and `docker compose
+config -q` all passed). E2E and live-service checks were not re-run because
+local Postgres/Redis/API services were not running; the latest E2E run remains
+2026-12-29 (7/7). Environment/tooling: Node 26.10.0, pnpm 10.34.10. Prior
+OFF-003 final-settlement, OFF-002 exit-interviews, 2026-12-27 hardening, and
+2026-12-26 baseline QA rows are retained as historical evidence.
 
 ## Automated suites
 
 | Command | Scope | Result |
 |---|---|---|
-| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2026-12-31 (web build includes proxy/dynamic rendering) |
-| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2026-12-31 |
-| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2026-12-31 |
-| `pnpm test` | Jest API + Vitest web | Passed on 2026-12-31: API 17 suites / 102 tests, web 4 files / 15 tests (117 total) |
+| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2027-01-01 (web build includes proxy/dynamic rendering) |
+| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2027-01-01 |
+| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2027-01-01 |
+| `pnpm test` | Jest API + Vitest web | Passed on 2027-01-01: API 31 suites / 202 tests, web 17 files / 59 tests (261 total) |
 | `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1); MFA challenge test added 2026-12-31 and not yet executed |
-| MFA auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2026-12-31: 3 suites / 30 tests (`auth.service.spec.ts`, `mfa.service.spec.ts`, `totp.spec.ts`) |
+| MFA/auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2027-01-01: 3 suites / 41 tests (`auth.service.spec.ts` incl. session list/revoke/sign-out-all, `mfa.service.spec.ts` tenant policy, `totp.spec.ts`) |
 | Documents malware scan unit suite | `pnpm --filter @hrms/api exec jest src/modules/documents --runInBand` | Passed 2026-12-31: 5 suites / 21 tests (file validation 2, heuristics 5, ClamAV client 4, scanner service 4, documents service 6) |
 | Web utils | `pnpm --filter @hrms/web exec vitest run src/lib/utils.test.ts` | Passed 2026-12-31: 5 tests including scan/status badge tones |
-| MFA/malware typechecks | config/contracts build then `pnpm --filter @hrms/api typecheck`, `pnpm --filter @hrms/web typecheck` | Passed 2026-12-31 |
-| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) 2026-12-31 after adding `DocumentScanStatus` and quarantine fields |
+| MFA/malware typechecks | config/contracts build then `pnpm --filter @hrms/api typecheck`, `pnpm --filter @hrms/web typecheck` | Passed 2027-01-01 |
+| `pnpm --filter @hrms/api exec prisma validate` | Prisma schema validation | Passed (`The schema is valid`) 2027-01-01 |
 | Fresh migration deploy | Six migrations now present | Passed with four migrations through `20261229000000_auth_login_security` on 2026-12-29; MFA (`20261231000000_mfa`) and document malware scan (`20261231010000_document_malware_scan`) migrations added 2026-12-31 and not yet deployed to a scratch DB (prior 3-migration off003 scratch pass on 2026-12-28) |
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
-| `docker compose config -q` | Compose configuration validation | Passed 2026-12-31 after adding MFA and malware-scanner env vars |
+| `docker compose config -q` | Compose configuration validation | Passed 2027-01-01 |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
 | Backup verification scripts | `bash -n infra/scripts/backup.sh infra/scripts/restore.sh infra/scripts/verify-backup.sh` | Passed syntax check 2026-12-31; `verify-backup.sh` and `.github/workflows/backup-verify.yml` added (workflow not yet executed in GitHub Actions; live drill pending local services) |
 | Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) (2026-12-26 baseline; `/health/ready` re-checked 200 on 2026-12-27) |
@@ -62,13 +61,14 @@ retained as historical evidence.
 - `apps/api/src/modules/auth/mfa.service.spec.ts` (10 tests) — enrollment
   secret lifecycle, confirmation, recovery-code hashing/consumption, TOTP replay
   rejection, disable/regenerate password and second-factor checks.
-- `apps/api/src/modules/auth/auth.service.spec.ts` (15 tests) — unverified-login
+- `apps/api/src/modules/auth/auth.service.spec.ts` (26 tests) — unverified-login
   denial, failed-attempt threshold lockout, active-lock rejection without
   password verification, lock-expiry attempt reset, successful-login reset,
   resend token invalidation/email/audit, generic resend responses for
   verified/unknown accounts, lockout clearing on email verification and password
-  reset, plus MFA challenge issuance, TOTP/recovery verification, replay-step
-  tracking, failed MFA lockout, and expired challenge token rejection.
+  reset, MFA challenge issuance, TOTP/recovery verification, replay-step
+  tracking, failed MFA lockout, expired challenge token rejection, and active
+  session listing / individual revocation / revoke-all-other-sessions.
 - `apps/api/src/modules/payroll/payroll.calculator.spec.ts` — Decimal payroll
   calculations, earnings/deductions, proration, overtime, tax policy, rounding.
 - `apps/api/src/modules/documents/file-validation.spec.ts` — valid/invalid
@@ -97,11 +97,41 @@ retained as historical evidence.
 - `apps/api/src/modules/payroll/payroll.service.spec.ts` — transactional
   adjustment helpers, linked `offboardingId` persistence, calculated-run reset,
   audit metadata, locked-run and offboarding-mismatch guards.
+- `apps/api/src/common/access.service.spec.ts` (6 tests) — tenant/self/team/
+  department/location data scopes, missing employee fallbacks, `assertVisible`
+  forbidden behavior, and employee id filters.
+- `apps/api/src/common/guards/route-permissions.spec.ts` (29 tests) — attendance
+  and leave any-of permission metadata plus metadata coverage for every module
+  route handler (with `employees.me` self-service exemption) and access member
+  management.
+- `apps/api/src/modules/notifications/notifications.service.spec.ts` (6 tests) —
+  delivery preferences, in-app/email toggles, read ownership/idempotency,
+  mark-all-read, recipient validation, and send audit counts.
+- `apps/api/src/modules/settings/settings.service.spec.ts` (5 tests) — workspace
+  defaults, missing/deleted tenant 404s, partial features/branding merge,
+  currency normalization, and before/after audit.
+- `apps/api/src/modules/offboarding/final-settlement.calculator.spec.ts` (6
+  tests) — leave encashment, gratuity eligibility/policy switches, negative/
+  unpaid balance exclusion, zero salary, and completed-service rounding.
+- `apps/api/src/common/pdf/pdf-writer.spec.ts`,
+  `src/common/export/zip-writer.spec.ts`, `xlsx-writer.spec.ts`,
+  `src/modules/payroll/payslip-pdf.spec.ts`, `payroll-pdf.service.spec.ts`,
+  `src/modules/reports/report-renderers.spec.ts`, `reports.service.spec.ts` —
+  PDF/XLSX/ZIP artifacts, payslip PDFs, and all report types including
+  offboarding scopes/aggregation.
 - `apps/web/src/lib/security-headers.test.ts` — CSP dev/prod directives, API
   origin normalization, static headers/HSTS conditions.
-- `apps/web/src/lib/api/client.test.ts`, `src/lib/utils.test.ts`,
-  `src/components/ui/form-dialog.test.ts` — API client refresh/error handling,
-  formatting helpers, form dialog behavior.
+- `apps/web/src/lib/api/client.test.ts`, `src/lib/download.test.ts`,
+  `src/lib/utils.test.ts` plus 13 UI test files (button, badge, card, table,
+  form fields, form dialog, confirm dialog, input, dialog, tabs, dropdown,
+  misc) — API client refresh/error handling, blob download helper, formatting,
+  and accessible/interactive component primitives (17 web files / 59 tests).
+- Web test files are: `badge.test.tsx`, `button.test.tsx`, `card.test.tsx`,
+  `confirm-dialog.test.tsx`, `dialog.test.tsx`, `dropdown-menu.test.tsx`,
+  `form-dialog.test.ts`, `form-dialog.test.tsx`, `form-fields.test.tsx`,
+  `input.test.tsx`, `misc.test.tsx`, `table.test.tsx`, `tabs.test.tsx`,
+  `client.test.ts`, `download.test.ts`, `security-headers.test.ts`,
+  `utils.test.ts`.
 
 ### E2E smoke (`apps/web/e2e/smoke.spec.ts`)
 
