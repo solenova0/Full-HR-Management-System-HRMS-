@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { CurrentUser, RequirePermissions, type AuthUser } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions, type AuthUser } from "../../common/decorators";
 import {
   CreateLeavePolicyDto,
   CreateLeaveRequestDto,
@@ -19,6 +19,7 @@ import { LeaveService } from "./leave.service";
 export class LeaveController {
   constructor(private readonly leave: LeaveService) {}
 
+  @RequireAnyPermission("leave:read_self", "leave:read_team", "leave:read_all", "leave:manage", "leave:request")
   @Get("types")
   async listTypes(@CurrentUser() user: AuthUser) {
     return { data: await this.leave.listTypes(user) };
@@ -46,6 +47,7 @@ export class LeaveController {
     return { data: await this.leave.deleteType(user, id) };
   }
 
+  @RequireAnyPermission("leave:read_self", "leave:read_team", "leave:read_all", "leave:manage", "leave:request")
   @Get("policies")
   async listPolicies(@CurrentUser() user: AuthUser) {
     return { data: await this.leave.listPolicies(user) };
@@ -73,6 +75,7 @@ export class LeaveController {
     return { data: await this.leave.deletePolicy(user, id) };
   }
 
+  @RequireAnyPermission("leave:read_self", "leave:read_team", "leave:read_all", "leave:manage")
   @Get("balances")
   async balances(@CurrentUser() user: AuthUser, @Query() query: LeaveBalanceQueryDto) {
     return { data: await this.leave.balances(user, query) };
@@ -85,11 +88,13 @@ export class LeaveController {
     return { data: await this.leave.createRequest(user, body) };
   }
 
+  @RequireAnyPermission("leave:read_self", "leave:read_team", "leave:read_all", "leave:manage", "leave:request")
   @Get("requests")
   listRequests(@CurrentUser() user: AuthUser, @Query() query: LeaveListQueryDto) {
     return this.leave.listRequests(user, query);
   }
 
+  @RequireAnyPermission("leave:read_self", "leave:read_team", "leave:read_all", "leave:manage", "leave:request")
   @Get("requests/:id")
   async getRequest(@CurrentUser() user: AuthUser, @Param("id", new ParseUUIDPipe()) id: string) {
     return { data: await this.leave.getRequest(user, id) };
@@ -107,6 +112,7 @@ export class LeaveController {
     return { data: await this.leave.decideRequest(user, id, body) };
   }
 
+  @RequireAnyPermission("leave:read_self", "leave:request", "leave:read_team", "leave:read_all", "leave:manage", "leave:approve")
   @Post("requests/:id/cancel")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Cancel a leave request" })
