@@ -25,6 +25,9 @@ function makeService() {
       findMany: jest.fn().mockResolvedValue([{ status: "ACTIVE", employmentType: "FULL_TIME", departmentId: "d1" }]),
     },
     department: { findMany: jest.fn().mockResolvedValue([{ id: "d1", name: "Engineering" }]) },
+    offboardingInstance: { findMany: jest.fn().mockResolvedValue([]) },
+    offboardingTask: { findMany: jest.fn().mockResolvedValue([]) },
+    exitInterview: { findMany: jest.fn().mockResolvedValue([]) },
     reportExport: {
       create: jest.fn().mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" }),
       update: jest.fn().mockImplementation(async ({ data }) => ({ id: "11111111-1111-4111-8111-111111111111", ...data })),
@@ -102,5 +105,98 @@ describe("ReportsService report artifacts", () => {
     expect(file.contentType).toBe("application/pdf");
     expect(file.fileName).toBe("headcount-report.pdf");
     expect(file.body.toString("latin1")).toContain("%PDF-1.4");
+  });
+});
+
+describe("ReportsService offboarding report", () => {
+  it("summarizes offboarding status, task progress and exit interviews", async () => {
+    const { service, tx } = makeService();
+    tx.employee.findMany.mockResolvedValue([
+      { id: "emp-1", employeeNumber: "E-001", firstName: "Alex", lastName: "Diaz" },
+      { id: "emp-2", employeeNumber: "E-002", firstName: "Sam", lastName: "Lee" },
+    ]);
+    tx.offboardingInstance.findMany.mockResolvedValue([
+      {
+        id: "off-1",
+        employeeId: "emp-1",
+        lastWorkingDate: new Date("2026-03-15T00:00:00.000Z"),
+        reason: "RESIGNATION",
+        status: "IN_PROGRESS",
+        completedAt: null,
+      },
+      {
+        id: "off-2",
+        employeeId: "emp-2",
+        lastWorkingDate: new Date("2026-03-31T00:00:00.000Z"),
+        reason: "END_OF_CONTRACT",
+        status: "COMPLETED",
+        completedAt: new Date("2026-03-31T12:00:00.000Z"),
+      },
+    ]);
+    tx.offboardingTask.findMany.mockResolvedValue([
+      { offboardingId: "off-1", status: "COMPLETED" },
+      { offboardingId: "off-1", status: "COMPLETED" },
+      { offboardingId: "off-1", status: "PENDING" },
+      { offboardingId: "off-2", status: "COMPLETED" },
+    ]);
+    tx.exitInterview.findMany.mockResolvedValue([
+      { offboardingId: "off-1", rehireEligible: true },
+    ]);
+
+    const report = await service.run(user, {
+      type: "OFFBOARDING",
+      format: "json",
+      from: "2026-01-01",
+      to: "2026-03-31",
+    } as ReportQueryDto);
+
+    expect(report.summary).toMatchObject({
+      total: 2,
+      completed: 1,
+      inProgress: 1,
+      pending: 0,
+      cancelled: 0,
+      totalTasks: 4,
+      completedTasks: 3,
+      exitInterviewsRecorded: 1,
+      byStatus: { IN_PROGRESS: 1, COMPLETED: 1 },
+    });
+    expect(report.rows[0]).toMatchObject({
+      offboardingId: "off-1",
+      employeeName: "Alex Diaz",
+      lastWorkingDate: "2026-03-15",
+      status: "IN_PROGRESS",
+      totalTasks: 3,
+      completedTasks: 2,
+      progressPercent: 67,
+      exitInterviewRecorded: true,
+      rehireEligible: true,
+    });
+    expect(report.rows[1]).toMatchObject({
+      offboardingId: "off-2",
+      status: "COMPLETED",
+      progressPercent: 100,
+      exitInterviewRecorded: false,
+      rehireEligible: null,
+    });
+  });
+
+  it("respects the visible employee scope", async () => {
+    const { service, tx, tenantPrisma } = makeService();
+    tx.employee.findMany.mockResolvedValue([]);
+    const originalRun = tenantPrisma.run.getMockImplementation();
+    tenantPrisma.run.mockImplementation((tenantId: string, callback: (client: typeof tx) => unknown) => originalRun!(tenantId, callback));
+    (service as unknown as { access: { visibleEmployeeIds: jest.Mock } }).access.visibleEmployeeIds.mockResolvedValue(["emp-1"]);
+    await service.run(user, {
+      type: "OFFBOARDING",
+      format: "json",
+      from: "2026-01-01",
+      to: "2026-03-31",
+    } as ReportQueryDto);
+    expect(tx.offboardingInstance.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ employeeId: { in: ["emp-1"] } }),
+      }),
+    );
   });
 });
