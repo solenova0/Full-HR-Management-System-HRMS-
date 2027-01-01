@@ -114,6 +114,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setMobileOpen(false);
   }, [pathname]);
 
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
   const primaryRole = session?.roles[0]?.name ?? "Member";
 
   return (
@@ -132,8 +141,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} aria-hidden />
-          <aside className="relative z-10 h-full w-64 border-r bg-card">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="absolute inset-0 bg-slate-900/50"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside role="dialog" aria-modal="true" aria-label="Navigation" className="relative z-10 h-full w-64 border-r bg-card">
             <button
               type="button"
               className="absolute right-3 top-4 rounded-md p-1 text-muted-foreground hover:bg-muted"
