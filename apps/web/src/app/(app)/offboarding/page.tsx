@@ -637,6 +637,7 @@ function FinalSettlementSection({
   const adjustments: Record<string, any>[] = Array.isArray(data?.adjustments) ? data.adjustments : [];
   const componentOptions: Record<string, any>[] = Array.isArray(components.data) ? components.data : [];
   const currency = typeof data?.currency === "string" ? data.currency : "USD";
+  const estimate = data?.finalSettlement && typeof data.finalSettlement === "object" ? data.finalSettlement : null;
   const firstEligibleRunId = eligibleRuns[0]?.id ? String(eligibleRuns[0].id) : "";
 
   React.useEffect(() => {
@@ -726,6 +727,48 @@ function FinalSettlementSection({
         <ErrorState message={errorMessage(settlement.error)} onRetry={() => settlement.refetch()} />
       ) : (
         <>
+          {estimate ? (
+            <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Statutory estimate</p>
+                <Badge variant="outline">Not posted automatically</Badge>
+              </div>
+              <div className="grid gap-2 text-sm sm:grid-cols-2">
+                <p>
+                  <span className="text-muted-foreground">Base salary:</span>{" "}
+                  {estimate.baseSalary == null ? "Not assigned" : formatCurrency(estimate.baseSalary, currency)}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Completed service:</span> {estimate.completedMonths} months (
+                  {estimate.completedYears} years)
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Leave encashment</span>
+                  {estimate.leaveEncashment?.enabled === false ? " (disabled)" : ""}:{" "}
+                  {formatCurrency(estimate.leaveEncashment?.amount ?? "0", currency)}
+                  <span className="block text-xs text-muted-foreground">
+                    {estimate.eligibleLeaveDays} eligible leave days at {formatCurrency(estimate.dailyRate ?? "0", currency)}/day
+                  </span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Gratuity</span>
+                  {estimate.gratuity?.enabled === false
+                    ? " (disabled)"
+                    : estimate.gratuity?.eligible === false
+                      ? " (not eligible yet)"
+                      : ""}
+                  : {formatCurrency(estimate.gratuity?.amount ?? "0", currency)}
+                </p>
+              </div>
+              <div className="flex items-center justify-between border-t pt-2 text-sm font-medium">
+                <span>Estimated total</span>
+                <span>{formatCurrency(estimate.total ?? "0", currency)}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Estimate based on current-year leave balances and payroll rules. Add payroll adjustments below to include amounts in a run.
+              </p>
+            </div>
+          ) : null}
           {adjustments.length > 0 ? (
             <div className="space-y-2">
               {adjustments.map((adjustment) => {
