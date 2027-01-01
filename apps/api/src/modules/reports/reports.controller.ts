@@ -19,18 +19,20 @@ export class ReportsController {
 
   @RequirePermissions("report:read")
   @Get("run")
-  @ApiOperation({ summary: "Run an operational report, optionally formatted as CSV" })
+  @ApiOperation({ summary: "Run an operational report, optionally formatted as CSV, XLSX or PDF" })
   async run(
     @CurrentUser() user: AuthUser,
     @Query() query: ReportQueryDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (query.format === "csv") {
-      const csv = await this.reports.csv(user, query);
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Content-Disposition", `inline; filename="${query.type.toLowerCase()}-report.csv"`);
+    if (query.format !== "json") {
+      const file = await this.reports.artifact(user, query);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Length", String(file.body.length));
+      res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
       res.setHeader("Cache-Control", "private, no-store");
-      return csv;
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return file.body;
     }
     return { data: await this.reports.run(user, query) };
   }
