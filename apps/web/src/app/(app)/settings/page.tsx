@@ -51,6 +51,7 @@ const FEATURE_FLAGS = [
   "sso",
   "api",
   "audit_export",
+  "requireMfa",
 ];
 
 export default function SettingsPage() {
@@ -258,6 +259,7 @@ function MfaSection() {
         pending: boolean;
         enabledAt: string | null;
         recoveryCodesRemaining: number;
+        tenantRequired: boolean;
       }>("/auth/mfa/status"),
   });
   const [enrollment, setEnrollment] = React.useState<{
@@ -384,6 +386,7 @@ function MfaSection() {
             {status.enabled
               ? `Enabled${status.enabledAt ? ` on ${formatDate(status.enabledAt)}` : ""} · ${status.recoveryCodesRemaining} recovery code${status.recoveryCodesRemaining === 1 ? "" : "s"} remaining`
               : "Not enabled. Add an authenticator app for an extra sign-in step."}
+            {status.tenantRequired ? " This workspace requires two-factor authentication." : ""}
           </p>
         ) : null}
         {recoveryCodes ? (
@@ -470,9 +473,11 @@ function MfaSection() {
               <Button variant="outline" onClick={() => void regenerateCodes()} disabled={busy}>
                 Regenerate recovery codes
               </Button>
-              <Button variant="destructive" onClick={() => void disableMfa()} disabled={busy}>
-                Disable two-factor authentication
-              </Button>
+              {!status?.tenantRequired ? (
+                <Button variant="destructive" onClick={() => void disableMfa()} disabled={busy}>
+                  Disable two-factor authentication
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : null}
