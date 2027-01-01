@@ -19,6 +19,7 @@ import { pageArgs, paginated } from "../../common/pagination";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { formatDateOnly, parseDateOnly } from "../../common/utils";
+import { OnboardingService } from "../onboarding/onboarding.service";
 import { PlanLimitsService } from "../subscriptions/plan-limits.service";
 
 @Injectable()
@@ -31,6 +32,7 @@ export class EmployeesService {
     private readonly crypto: CryptoService,
     private readonly access: AccessService,
     private readonly planLimits: PlanLimitsService,
+    private readonly onboarding: OnboardingService,
   ) {}
 
   private async validateReferences(
@@ -258,6 +260,7 @@ export class EmployeesService {
           createdByUserId: user.userId,
         },
       });
+      const onboarding = await this.onboarding.autoCreateInstance(tx, user.tenantId, employee, "employee.create");
       await this.audit.record(tx, {
         tenantId: user.tenantId,
         action: "employee.created",
@@ -269,10 +272,11 @@ export class EmployeesService {
           lastName: employee.lastName,
           email: employee.email,
           status: employee.status,
+          onboardingId: onboarding?.id ?? null,
         },
       });
       const [enriched] = await this.summarize(tx, user.tenantId, [employee]);
-      return enriched;
+      return { ...enriched, onboarding };
     });
   }
 

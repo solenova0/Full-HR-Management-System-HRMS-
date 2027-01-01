@@ -1,10 +1,11 @@
 import { Module } from "@nestjs/common";
+import { OnboardingModule } from "../onboarding/onboarding.module";
 import { SubscriptionsModule } from "../subscriptions/subscriptions.module";
 import { EmployeesController } from "./employees.controller";
 import { EmployeesService } from "./employees.service";
 
 @Module({
-  imports: [SubscriptionsModule],
+  imports: [SubscriptionsModule, OnboardingModule],
   controllers: [EmployeesController],
   providers: [EmployeesService],
   exports: [EmployeesService],
