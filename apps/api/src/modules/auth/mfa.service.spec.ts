@@ -273,4 +273,22 @@ describe("MfaService tenant policy status", () => {
     const status = await service.status(user);
     expect(status.tenantRequired).toBe(true);
   });
+
+  it("blocks disabling MFA while the workspace requires it", async () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const { service, tx } = makeHarness({
+      account: makeAccount({
+        mfaEnabled: true,
+        mfaSecret: `enc:${secret}`,
+        mfaLastUsedStep: currentTotpStep() - 5,
+      }),
+    });
+    tx.tenantSettings.findUnique.mockResolvedValue({ features: { requireMfa: true } });
+    await expectHttpError(
+      service.disable(user, { password: "Password123!", code: totpCode(secret) }),
+      409,
+      "MFA_REQUIRED_BY_TENANT",
+    );
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
 });
