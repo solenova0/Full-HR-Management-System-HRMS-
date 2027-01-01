@@ -89,7 +89,20 @@ export function DataTable<T extends Record<string, any>>({
                   "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               )}
               tabIndex={onRowClick ? 0 : undefined}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onClick={
+                onRowClick
+                  ? (event) => {
+                      const target = event.target;
+                      if (
+                        target instanceof Element &&
+                        target.closest("a, button, input, select, textarea, [role='button']")
+                      ) {
+                        return;
+                      }
+                      onRowClick(row);
+                    }
+                  : undefined
+              }
               onKeyDown={
                 onRowClick
                   ? (event) => {
