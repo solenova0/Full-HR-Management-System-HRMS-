@@ -60,6 +60,14 @@ export interface MfaChallengePayload {
   type: "mfa_challenge";
 }
 
+export interface MfaEnrollmentPayload {
+  sub: string;
+  email: string;
+  tenantId: string;
+  membershipId: string;
+  type: "mfa_enroll";
+}
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -123,6 +131,37 @@ export class SessionService {
     try {
       const payload = await this.jwt.verifyAsync<MfaChallengePayload>(token);
       return payload.type === "mfa_challenge" && payload.sub && payload.email ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async signMfaEnrollmentToken(
+    userId: string,
+    email: string,
+    tenantId: string,
+    membershipId: string,
+  ): Promise<string> {
+    const payload: MfaEnrollmentPayload = {
+      sub: userId,
+      email,
+      tenantId,
+      membershipId,
+      type: "mfa_enroll",
+    };
+    return this.jwt.signAsync(payload, { expiresIn: this.mfaTtlSeconds });
+  }
+
+  async verifyMfaEnrollmentToken(token: string): Promise<MfaEnrollmentPayload | null> {
+    try {
+      const payload = await this.jwt.verifyAsync<MfaEnrollmentPayload>(token);
+      return payload.type === "mfa_enroll" &&
+        payload.sub &&
+        payload.email &&
+        payload.tenantId &&
+        payload.membershipId
+        ? payload
+        : null;
     } catch {
       return null;
     }
