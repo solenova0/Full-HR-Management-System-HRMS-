@@ -84,6 +84,55 @@ describe("final settlement calculator", () => {
     expect(result.total).toBe(result.leaveEncashment.amount);
   });
 
+  it("excludes negative balances and leave types marked unpaid", () => {
+    const result = calculateFinalSettlementEstimate(
+      baseInput({
+        leaveBalances: [
+          {
+            leaveTypeCode: "ANNUAL",
+            year: 2026,
+            entitledDays: "10",
+            accruedDays: "0",
+            carryOverDays: "0",
+            usedDays: "10",
+            pendingDays: "0",
+            adjustmentDays: "0",
+          },
+          {
+            leaveTypeCode: "SICK",
+            year: 2026,
+            entitledDays: "5",
+            accruedDays: "0",
+            carryOverDays: "0",
+            usedDays: "0",
+            pendingDays: "0",
+            adjustmentDays: "1",
+          },
+          {
+            leaveTypeCode: "UNPAID",
+            year: 2026,
+            entitledDays: "20",
+            accruedDays: "0",
+            carryOverDays: "0",
+            usedDays: "0",
+            pendingDays: "0",
+            adjustmentDays: "0",
+          },
+        ],
+        unpaidLeaveTypeCodes: ["unpaid"],
+      }),
+    );
+    expect(result.eligibleLeaveDays).toBe("6.00");
+    expect(result.leaveEncashment.amount).toBe("1200.00");
+  });
+
+  it("uses a zero daily rate when no salary assignment exists", () => {
+    const result = calculateFinalSettlementEstimate(baseInput({ baseSalary: null }));
+    expect(result.eligibleLeaveDays).toBe("18.00");
+    expect(result.dailyRate).toBe("0.00");
+    expect(result.leaveEncashment.amount).toBe("0.00");
+  });
+
   it("respects policy switches and missing salary assignments", () => {
     const noGratuity = calculateFinalSettlementEstimate(
       baseInput({ policy: { ...policy, gratuityEnabled: false } }),
