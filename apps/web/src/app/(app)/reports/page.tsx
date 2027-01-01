@@ -159,6 +159,7 @@ function RunReportTab() {
   const [result, setResult] = React.useState<ReportResult | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [downloadFormat, setDownloadFormat] = React.useState<"csv" | "xlsx" | "pdf">("csv");
 
   const run = async () => {
     const parsed = reportQuerySchema.safeParse({
@@ -184,13 +185,13 @@ function RunReportTab() {
     }
   };
 
-  const downloadCsv = async () => {
+  const download = async (format: "csv" | "xlsx" | "pdf") => {
     try {
-      await downloadFile("/reports/run", `${type.toLowerCase()}-report.csv`, {
+      await downloadFile("/reports/run", `${type.toLowerCase()}-report.${format}`, {
         type,
         from: from || undefined,
         to: to || undefined,
-        format: "csv",
+        format,
       });
     } catch (err) {
       toast.error(errorMessage(err));
@@ -217,7 +218,7 @@ function RunReportTab() {
       <Card>
         <CardHeader>
           <CardTitle>Run report</CardTitle>
-          <CardDescription>Generate a JSON report or download it as CSV</CardDescription>
+          <CardDescription>Generate a JSON report or download it as CSV, XLSX or PDF</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
@@ -244,10 +245,24 @@ function RunReportTab() {
               {loading ? "Running…" : "Run report"}
             </Button>
             {can("report:export") ? (
-              <Button variant="outline" onClick={() => void downloadCsv()}>
-                <Download className="h-4 w-4" />
-                Download CSV
-              </Button>
+              <>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Download format</label>
+                  <Select
+                    value={downloadFormat}
+                    onChange={(event) => setDownloadFormat(event.target.value as "csv" | "xlsx" | "pdf")}
+                    className="w-32"
+                  >
+                    <option value="csv">CSV</option>
+                    <option value="xlsx">XLSX</option>
+                    <option value="pdf">PDF</option>
+                  </Select>
+                </div>
+                <Button variant="outline" onClick={() => void download(downloadFormat)}>
+                  <Download className="h-4 w-4" />
+                  Download {downloadFormat.toUpperCase()}
+                </Button>
+              </>
             ) : null}
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -318,6 +333,8 @@ function ExportsTab() {
         options: [
           { value: "json", label: "JSON" },
           { value: "csv", label: "CSV" },
+          { value: "xlsx", label: "XLSX" },
+          { value: "pdf", label: "PDF" },
         ],
       },
     ],
