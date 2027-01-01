@@ -258,6 +258,11 @@ export class MfaService {
     return this.tenantPrisma.run(user.tenantId, async (tx) => {
       const account = await this.accountFor(tx, user.userId);
       if (!account.mfaEnabled) throw badRequest("MFA_NOT_ENABLED", "Two-factor authentication is not enabled");
+      const settings = await tx.tenantSettings.findUnique({ where: { tenantId: user.tenantId } });
+      const features = (settings?.features ?? {}) as Record<string, unknown>;
+      if (features.requireMfa === true) {
+        throw conflict("MFA_REQUIRED_BY_TENANT", "Two-factor authentication is required by your workspace");
+      }
       const valid = await this.crypto.verifyPassword(account.passwordHash, input.password);
       if (!valid) throw badRequest("INVALID_PASSWORD", "Current password is incorrect");
       const verification = await this.verifySecondFactor(tx, account, input.code);
