@@ -19,6 +19,7 @@ import {
 import { api, errorMessage, fieldErrors } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
 import { useDebouncedValue, usePagination } from "@/lib/hooks";
+import { saveBlob } from "@/lib/download";
 import { useEmployeeOptions } from "@/lib/reference";
 import { formatCurrency, formatDate, formatDateTime, fullName, todayIso } from "@/lib/utils";
 import { CrudSection } from "@/components/crud-section";
@@ -204,6 +205,20 @@ function PayslipDetailDialog({ payslipId, onClose }: { payslipId: string | null;
   const payslip = query.data;
   const snapshot = payslip?.snapshot ?? {};
   const lines: Record<string, any>[] = snapshot.lines ?? [];
+  const [downloading, setDownloading] = React.useState(false);
+
+  const downloadPdf = async () => {
+    if (!payslipId || !payslip) return;
+    setDownloading(true);
+    try {
+      const blob = await api.blob(`/payroll/payslips/${payslipId}/pdf`);
+      saveBlob(blob, `payslip-${payslip.payslipNumber}.pdf`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <Dialog open={Boolean(payslipId)} onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -222,6 +237,11 @@ function PayslipDetailDialog({ payslipId, onClose }: { payslipId: string | null;
           <ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch()} />
         ) : payslip ? (
           <div className="space-y-4">
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => void downloadPdf()} disabled={downloading}>
+                {downloading ? "Preparing PDF…" : "Download PDF"}
+              </Button>
+            </div>
             <dl className="grid gap-3 rounded-md border p-3 sm:grid-cols-4">
               <div>
                 <dt className="text-xs uppercase tracking-wide text-muted-foreground">Gross pay</dt>
