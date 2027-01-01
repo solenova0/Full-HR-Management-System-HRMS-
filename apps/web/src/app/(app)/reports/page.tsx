@@ -27,6 +27,7 @@ const REPORT_TYPES = [
   "RECRUITMENT",
   "TRAINING",
   "PERFORMANCE",
+  "OFFBOARDING",
 ];
 
 interface ReportResult {
