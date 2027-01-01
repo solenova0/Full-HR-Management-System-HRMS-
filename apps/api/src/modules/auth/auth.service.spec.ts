@@ -58,6 +58,8 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> | null;
     },
     session: {
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue(undefined),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
@@ -494,5 +496,70 @@ describe("AuthService tenant MFA enforcement", () => {
       403,
       "MFA_NOT_REQUIRED",
     );
+  });
+});
+
+describe("AuthService session management", () => {
+  const user = {
+    userId,
+    tenantId,
+    membershipId,
+    sessionId: "44444444-4444-4444-8444-444444444444",
+  } as never;
+
+  it("lists only active sessions for the current user and marks the current one", async () => {
+    const { service, tx } = makeHarness();
+    tx.session.findMany.mockResolvedValue([
+      { id: "44444444-4444-4444-8444-444444444444", ipAddress: "127.0.0.1", userAgent: "Browser", createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
+      { id: "55555555-5555-4555-8555-555555555555", ipAddress: null, userAgent: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
+    ]);
+    const sessions = await service.listSessions(user);
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]).toMatchObject({ current: true });
+    expect(sessions[1]).toMatchObject({ current: false });
+    expect(tx.session.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ tenantId, userId, revokedAt: null }),
+      }),
+    );
+  });
+
+  it("refuses to revoke the current session through the session list", async () => {
+    const { service, tx } = makeHarness();
+    await expectHttpError(service.revokeSession(user, "44444444-4444-4444-8444-444444444444"), 400, "CANNOT_REVOKE_CURRENT_SESSION");
+    expect(tx.session.update).not.toHaveBeenCalled();
+  });
+
+  it("revokes another active session and invalidates its refresh tokens", async () => {
+    const { service, tx, audit } = makeHarness();
+    const sessionId = "55555555-5555-4555-8555-555555555555";
+    tx.session.findFirst.mockResolvedValue({
+      id: sessionId,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await expect(service.revokeSession(user, sessionId)).resolves.toEqual({ revoked: true });
+    expect(tx.session.findFirst).toHaveBeenCalledWith({
+      where: { id: sessionId, tenantId, userId },
+    });
+    expect(tx.session.update).toHaveBeenCalledWith({
+      where: { id: sessionId },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { sessionId, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: "auth.session_revoked", entityId: sessionId }),
+    );
+  });
+
+  it("returns not found for expired, revoked or unknown sessions", async () => {
+    const { service, tx } = makeHarness();
+    tx.session.findFirst.mockResolvedValue({ revokedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) });
+    await expectHttpError(service.revokeSession(user, "55555555-5555-4555-8555-555555555555"), 404, "SESSION_NOT_FOUND");
+    expect(tx.session.update).not.toHaveBeenCalled();
   });
 });
