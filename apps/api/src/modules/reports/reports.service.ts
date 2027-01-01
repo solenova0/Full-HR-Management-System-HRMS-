@@ -9,6 +9,7 @@ import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { StorageService } from "../../common/storage/storage.service";
 import { addDays, formatDateOnly, parseDateOnly, round2, toCsv } from "../../common/utils";
+import { renderReportPdf, renderReportXlsx } from "./report-renderers";
 
 interface EmployeeBrief {
   employeeNumber: string;
@@ -18,7 +19,7 @@ interface EmployeeBrief {
 
 export interface ReportResult {
   type: ReportQueryDto["type"];
-  format: "json" | "csv";
+  format: "json" | "csv" | "xlsx" | "pdf";
   from: string;
   to: string;
   generatedAt: string;
@@ -39,6 +40,17 @@ function countBy(values: string[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const value of values) out[value] = (out[value] ?? 0) + 1;
   return out;
+}
+
+const REPORT_CONTENT_TYPES: Record<ReportResult["format"], string> = {
+  json: "application/json; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pdf: "application/pdf",
+};
+
+function reportContentType(format: string): string {
+  return REPORT_CONTENT_TYPES[format as ReportResult["format"]] ?? "application/octet-stream";
 }
 
 @Injectable()
@@ -546,6 +558,26 @@ export class ReportsService {
     return toCsv(report.rows);
   }
 
+  private renderArtifact(report: ReportResult): { body: Buffer; fileName: string; contentType: string } {
+    const fileName = `${report.type.toLowerCase()}-${report.from}-to-${report.to}.${report.format}`;
+    const contentType = reportContentType(report.format);
+    let body: Buffer;
+    if (report.format === "csv") {
+      body = Buffer.from(toCsv(report.rows), "utf8");
+    } else if (report.format === "xlsx") {
+      body = renderReportXlsx(report);
+    } else if (report.format === "pdf") {
+      body = renderReportPdf(report);
+    } else {
+      body = Buffer.from(JSON.stringify(report, null, 2), "utf8");
+    }
+    return { body, fileName, contentType };
+  }
+
+  async artifact(user: AuthUser, query: ReportQueryDto) {
+    return this.renderArtifact(await this.buildReport(user, query));
+  }
+
   async dashboard(user: AuthUser) {
     return this.tenantPrisma.run(user.tenantId, async (tx) => {
       const today = parseDateOnly(formatDateOnly(new Date()));
@@ -603,12 +635,9 @@ export class ReportsService {
       });
     });
     const storageKey = `reports/${user.tenantId}/${created.id}.${report.format}`;
-    const fileName = `${report.type.toLowerCase()}-${report.from}-to-${report.to}.${report.format}`;
-    const contentType = report.format === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8";
-    const content =
-      report.format === "csv" ? toCsv(report.rows) : JSON.stringify(report, null, 2);
+    const { body, fileName, contentType } = this.renderArtifact(report);
     try {
-      await this.storage.put(storageKey, Buffer.from(content, "utf8"), contentType);
+      await this.storage.put(storageKey, body, contentType);
       return await this.tenantPrisma.run(user.tenantId, async (tx) => {
         const updated = await tx.reportExport.update({
           where: { id: created.id },
@@ -681,7 +710,7 @@ export class ReportsService {
     return {
       body: Buffer.concat(chunks),
       fileName: row.fileName ?? `report-${row.id}.${row.format}`,
-      contentType: row.format === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8",
+      contentType: reportContentType(row.format),
     };
   }
 }
