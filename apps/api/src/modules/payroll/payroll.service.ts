@@ -36,6 +36,7 @@ import {
   type RoundingMode,
   type TaxMode,
 } from "./payroll.calculator";
+import { renderPayslipPdf } from "./payslip-pdf";
 
 interface PayrollRulesPatch {
   effectiveFrom?: string;
@@ -1853,5 +1854,32 @@ export class PayrollService {
         run: run ?? null,
       };
     });
+  }
+
+  async payslipPdf(user: AuthUser, id: string) {
+    const payslip = await this.getPayslip(user, id);
+    const tenant = await this.tenantPrisma.run(user.tenantId, async (tx) =>
+      tx.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true } }),
+    );
+    const body = renderPayslipPdf({
+      tenantName: tenant?.name ?? "HRMS",
+      payslipNumber: payslip.payslipNumber,
+      currency: payslip.currency,
+      periodStart: payslip.periodStart,
+      periodEnd: payslip.periodEnd,
+      payDate: payslip.payDate,
+      issuedAt: payslip.issuedAt,
+      grossPay: payslip.grossPay,
+      totalDeductions: payslip.totalDeductions,
+      netPay: payslip.netPay,
+      snapshot: payslip.snapshot,
+      employee: payslip.employee,
+      run: payslip.run,
+    });
+    return {
+      body,
+      fileName: `payslip-${payslip.payslipNumber}.pdf`,
+      contentType: "application/pdf",
+    };
   }
 }

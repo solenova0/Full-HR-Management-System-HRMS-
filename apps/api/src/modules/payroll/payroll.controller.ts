@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import type { Response } from "express";
 import { CurrentUser, RequirePermissions, type AuthUser } from "../../common/decorators";
 import {
   CreatePayrollPeriodDto,
@@ -243,6 +244,23 @@ export class PayrollController {
   @Get("payslips")
   listPayslips(@CurrentUser() user: AuthUser, @Query() query: PayslipListQueryDto) {
     return this.payroll.listPayslips(user, query);
+  }
+
+  @RequirePermissions("payroll:read_self")
+  @Get("payslips/:id/pdf")
+  @ApiOperation({ summary: "Download an issued payslip as a PDF document" })
+  async downloadPayslipPdf(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.payroll.payslipPdf(user, id);
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Length", String(file.body.length));
+    res.setHeader("Content-Disposition", `attachment; filename="${file.fileName}"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(file.body);
   }
 
   @RequirePermissions("payroll:read_self")
