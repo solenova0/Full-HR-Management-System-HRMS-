@@ -1568,6 +1568,10 @@ function RulesTab() {
       pensionEmployer: String(r.pensionPolicy?.employerRatePercent ?? "0"),
       pensionCap: r.pensionPolicy?.capBase == null ? "" : String(r.pensionPolicy.capBase),
       unpaidCodes: (r.unpaidLeaveTypeCodes ?? []).join(", "),
+      finalLeaveEncashment: r.finalSettlement?.leaveEncashmentEnabled ?? true,
+      finalGratuity: r.finalSettlement?.gratuityEnabled ?? true,
+      finalGratuityDays: String(r.finalSettlement?.gratuityDaysPerYear ?? "30"),
+      finalGratuityMonths: String(r.finalSettlement?.gratuityEligibilityMonths ?? 12),
     });
   }, [query.data]);
 
@@ -1612,6 +1616,12 @@ function RulesTab() {
         .split(",")
         .map((code: string) => code.trim())
         .filter(Boolean),
+      finalSettlement: {
+        leaveEncashmentEnabled: Boolean(form.finalLeaveEncashment),
+        gratuityEnabled: Boolean(form.finalGratuity),
+        gratuityDaysPerYear: form.finalGratuityDays,
+        gratuityEligibilityMonths: Number(form.finalGratuityMonths),
+      },
     };
     const parsed = payrollRulesSchema.safeParse(payload);
     if (!parsed.success) {
@@ -1788,6 +1798,52 @@ function RulesTab() {
           <FormRow label="Unpaid leave type codes (comma separated)">
             <Input value={form.unpaidCodes} disabled={!canManage} onChange={(event) => setField("unpaidCodes", event.target.value)} />
           </FormRow>
+
+          <div className="grid gap-4 rounded-md border p-3 sm:grid-cols-3">
+            <div className="sm:col-span-3">
+              <p className="text-sm font-medium">Final settlement</p>
+              <p className="text-xs text-muted-foreground">
+                Used to estimate leave encashment and gratuity when an employee offboards.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-sm font-medium sm:col-span-3">
+              <Checkbox
+                checked={Boolean(form.finalLeaveEncashment)}
+                disabled={!canManage}
+                onChange={(event) => setField("finalLeaveEncashment", event.target.checked)}
+              />
+              Enable leave encashment estimate
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium sm:col-span-3">
+              <Checkbox
+                checked={Boolean(form.finalGratuity)}
+                disabled={!canManage}
+                onChange={(event) => setField("finalGratuity", event.target.checked)}
+              />
+              Enable gratuity estimate
+            </label>
+            <FormRow label="Gratuity days per year">
+              <Input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={form.finalGratuityDays}
+                disabled={!canManage}
+                onChange={(event) => setField("finalGratuityDays", event.target.value)}
+              />
+            </FormRow>
+            <FormRow label="Gratuity eligibility (months)">
+              <Input
+                type="number"
+                min={0}
+                max={120}
+                step={1}
+                value={form.finalGratuityMonths}
+                disabled={!canManage}
+                onChange={(event) => setField("finalGratuityMonths", event.target.value)}
+              />
+            </FormRow>
+          </div>
 
           {error ? (
             <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
