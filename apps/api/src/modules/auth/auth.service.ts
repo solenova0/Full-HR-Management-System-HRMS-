@@ -715,6 +715,43 @@ export class AuthService {
     return { loggedOut: true };
   }
 
+  async listSessions(user: AuthUser) {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const sessions = await tx.session.findMany({
+        where: { tenantId: user.tenantId, userId: user.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, ipAddress: true, userAgent: true, createdAt: true, expiresAt: true },
+      });
+      return sessions.map((session) => ({ ...session, current: session.id === user.sessionId }));
+    });
+  }
+
+  async revokeSession(user: AuthUser, sessionId: string): Promise<{ revoked: true }> {
+    if (sessionId === user.sessionId) {
+      throw badRequest("CANNOT_REVOKE_CURRENT_SESSION", "Use sign out to end the current session");
+    }
+    await this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const existing = await tx.session.findFirst({
+        where: { id: sessionId, tenantId: user.tenantId, userId: user.userId },
+      });
+      if (!existing || existing.revokedAt || existing.expiresAt.getTime() <= Date.now()) {
+        throw notFound("SESSION_NOT_FOUND", "Session not found");
+      }
+      const now = new Date();
+      await tx.session.update({ where: { id: sessionId }, data: { revokedAt: now } });
+      await tx.refreshToken.updateMany({ where: { sessionId, revokedAt: null }, data: { revokedAt: now } });
+      await this.audit.record(tx, {
+        tenantId: user.tenantId,
+        action: "auth.session_revoked",
+        entityType: "Session",
+        entityId: sessionId,
+        actorUserId: user.userId,
+        actorMembershipId: user.membershipId,
+      });
+    });
+    return { revoked: true };
+  }
+
   async verifyEmail(input: VerifyEmailDto): Promise<{ verified: true }> {
     const tenantId = this.crypto.tenantIdFromToken(input.token);
     if (!tenantId) throw badRequest("INVALID_TOKEN", "Verification token is invalid");

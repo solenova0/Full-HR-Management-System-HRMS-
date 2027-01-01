@@ -1,4 +1,17 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+  Res,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
@@ -158,6 +171,21 @@ export class AuthController {
   @ApiOperation({ summary: "Change password and revoke other sessions" })
   async changePassword(@CurrentUser() user: AuthUser, @Body() body: ChangePasswordDto) {
     return { data: await this.auth.changePassword(user, body) };
+  }
+
+  @ApiBearerAuth()
+  @Get("sessions")
+  @ApiOperation({ summary: "List active sessions for the authenticated user" })
+  async sessions(@CurrentUser() user: AuthUser) {
+    return { data: await this.auth.listSessions(user) };
+  }
+
+  @ApiBearerAuth()
+  @Delete("sessions/:id")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Revoke one of the authenticated user's other sessions" })
+  async revokeSession(@CurrentUser() user: AuthUser, @Param("id", new ParseUUIDPipe()) id: string) {
+    return { data: await this.auth.revokeSession(user, id) };
   }
 
   @ApiBearerAuth()
