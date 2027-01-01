@@ -21,4 +21,18 @@ export interface MfaChallengeData {
   expiresIn: number;
 }
 
+export interface MfaEnrollmentChallengeData {
+  requiresMfaEnrollment: true;
+  enrollmentToken: string;
+  expiresIn: number;
+}
+
+export interface MfaEnrollmentSetup {
+  secret: string;
+  otpauthUrl: string;
+  expiresAt: string;
+  issuer: string;
+}
+
 export const TENANT_SELECTION_STORAGE_KEY = "hrms_tenant_selection";
+export const MFA_ENROLLMENT_STORAGE_KEY = "hrms_mfa_enrollment";

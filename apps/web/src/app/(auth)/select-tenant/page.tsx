@@ -7,7 +7,13 @@ import { Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/lib/api/client";
 import { useSession } from "@/lib/auth/session";
-import { TENANT_SELECTION_STORAGE_KEY, type AuthSessionData, type TenantSelectionData } from "@/lib/auth/types";
+import {
+  MFA_ENROLLMENT_STORAGE_KEY,
+  TENANT_SELECTION_STORAGE_KEY,
+  type AuthSessionData,
+  type MfaEnrollmentChallengeData,
+  type TenantSelectionData,
+} from "@/lib/auth/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -34,11 +40,17 @@ export default function SelectTenantPage() {
     setError(null);
     setBusyId(tenantId);
     try {
-      const res = await api.post<{ data: AuthSessionData }>("/auth/select-tenant", {
+      const res = await api.post<{ data: AuthSessionData | MfaEnrollmentChallengeData }>("/auth/select-tenant", {
         tenantSelectionToken: data.tenantSelectionToken,
         tenantId,
       });
       sessionStorage.removeItem(TENANT_SELECTION_STORAGE_KEY);
+      if ("requiresMfaEnrollment" in res.data) {
+        sessionStorage.setItem(MFA_ENROLLMENT_STORAGE_KEY, res.data.enrollmentToken);
+        toast.info("Set up two-factor authentication to continue");
+        router.push("/login");
+        return;
+      }
       establish(res.data);
       toast.success("Workspace selected");
       router.replace("/dashboard");
