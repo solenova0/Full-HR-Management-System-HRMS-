@@ -15,7 +15,9 @@ import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
 import { parseDateOnly } from "../../common/utils";
+import { defaultPayrollRules } from "../payroll/payroll.calculator";
 import { EDITABLE_ADJUSTMENT_RUN_STATUSES, moneyString, PayrollService } from "../payroll/payroll.service";
+import { calculateFinalSettlementEstimate, type FinalSettlementPolicy } from "./final-settlement.calculator";
 
 const EMPLOYEE_SUMMARY_SELECT = {
   id: true,
@@ -388,9 +390,10 @@ export class OffboardingService {
   private async finalSettlementPayload(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    instance: { id: string; employeeId: string },
+    instance: { id: string; employeeId: string; lastWorkingDate: Date },
   ) {
-    const [employee, adjustments, editableRuns, settings] = await Promise.all([
+    const balanceYear = instance.lastWorkingDate.getUTCFullYear();
+    const [employee, adjustments, editableRuns, settings, leaveBalances, activeSalary] = await Promise.all([
       tx.employee.findUnique({ where: { id: instance.employeeId } }),
       tx.payrollAdjustment.findMany({
         where: { tenantId, offboardingId: instance.id },
@@ -402,7 +405,38 @@ export class OffboardingService {
         take: 50,
       }),
       tx.tenantSettings.findUnique({ where: { tenantId } }),
+      tx.leaveBalance.findMany({
+        where: { tenantId, employeeId: instance.employeeId, year: balanceYear },
+        select: {
+          leaveTypeId: true,
+          year: true,
+          entitledDays: true,
+          accruedDays: true,
+          carryOverDays: true,
+          usedDays: true,
+          pendingDays: true,
+          adjustmentDays: true,
+        },
+      }),
+      tx.employeeSalaryAssignment.findFirst({
+        where: {
+          tenantId,
+          employeeId: instance.employeeId,
+          status: "ACTIVE",
+          effectiveFrom: { lte: instance.lastWorkingDate },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: instance.lastWorkingDate } }],
+        },
+        orderBy: [{ effectiveFrom: "desc" }],
+      }),
     ]);
+    const leaveTypeIds = [...new Set(leaveBalances.map((balance) => balance.leaveTypeId))];
+    const leaveTypes = leaveTypeIds.length
+      ? await tx.leaveType.findMany({
+          where: { tenantId, id: { in: leaveTypeIds } },
+          select: { id: true, code: true },
+        })
+      : [];
+    const leaveTypeCodeById = new Map(leaveTypes.map((leaveType) => [leaveType.id, leaveType.code]));
     const runIds = [...new Set([...adjustments.map((item) => item.payrollRunId), ...editableRuns.map((item) => item.id)])];
     const runs = runIds.length ? await tx.payrollRun.findMany({ where: { tenantId, id: { in: runIds } } }) : [];
     const periodIds = [...new Set(runs.map((item) => item.periodId))];
@@ -475,14 +509,61 @@ export class OffboardingService {
       });
     const features = (settings?.features ?? {}) as Record<string, unknown>;
     const rawRules = features.payrollRules;
-    const rawCurrency =
-      rawRules && typeof rawRules === "object" && typeof (rawRules as Record<string, unknown>).currency === "string"
-        ? ((rawRules as Record<string, unknown>).currency as string)
-        : "USD";
+    const ruleRecord =
+      rawRules && typeof rawRules === "object" && !Array.isArray(rawRules)
+        ? (rawRules as Record<string, unknown>)
+        : {};
+    const rawCurrency = typeof ruleRecord.currency === "string" ? ruleRecord.currency : "USD";
+    const defaultPolicy = defaultPayrollRules().finalSettlement;
+    const rawPolicy =
+      ruleRecord.finalSettlement && typeof ruleRecord.finalSettlement === "object" && !Array.isArray(ruleRecord.finalSettlement)
+        ? (ruleRecord.finalSettlement as Record<string, unknown>)
+        : {};
+    const finalSettlementPolicy: FinalSettlementPolicy = {
+      leaveEncashmentEnabled:
+        typeof rawPolicy.leaveEncashmentEnabled === "boolean"
+          ? rawPolicy.leaveEncashmentEnabled
+          : defaultPolicy.leaveEncashmentEnabled,
+      gratuityEnabled:
+        typeof rawPolicy.gratuityEnabled === "boolean" ? rawPolicy.gratuityEnabled : defaultPolicy.gratuityEnabled,
+      gratuityDaysPerYear:
+        typeof rawPolicy.gratuityDaysPerYear === "string" || typeof rawPolicy.gratuityDaysPerYear === "number"
+          ? String(rawPolicy.gratuityDaysPerYear)
+          : defaultPolicy.gratuityDaysPerYear,
+      gratuityEligibilityMonths:
+        typeof rawPolicy.gratuityEligibilityMonths === "number"
+          ? rawPolicy.gratuityEligibilityMonths
+          : defaultPolicy.gratuityEligibilityMonths,
+    };
+    const unpaidLeaveTypeCodes = Array.isArray(ruleRecord.unpaidLeaveTypeCodes)
+      ? ruleRecord.unpaidLeaveTypeCodes.filter((code): code is string => typeof code === "string")
+      : defaultPayrollRules().unpaidLeaveTypeCodes;
+    const finalSettlement =
+      employee && employee.tenantId === tenantId
+        ? calculateFinalSettlementEstimate({
+            baseSalary: activeSalary?.baseSalary ?? null,
+            hireDate: employee.hireDate,
+            lastWorkingDate: instance.lastWorkingDate,
+            policy: finalSettlementPolicy,
+            leaveBalances: leaveBalances.map((balance) => ({
+              leaveTypeCode: leaveTypeCodeById.get(balance.leaveTypeId) ?? "",
+              year: balance.year,
+              entitledDays: balance.entitledDays,
+              accruedDays: balance.accruedDays,
+              carryOverDays: balance.carryOverDays,
+              usedDays: balance.usedDays,
+              pendingDays: balance.pendingDays,
+              adjustmentDays: balance.adjustmentDays,
+            })),
+            unpaidLeaveTypeCodes,
+            currency: rawCurrency,
+          })
+        : null;
     return {
       offboardingId: instance.id,
       employeeId: instance.employeeId,
       currency: rawCurrency.toUpperCase(),
+      finalSettlement,
       eligibleRuns,
       adjustments: adjustments.map((adjustment) => {
         const run = runById.get(adjustment.payrollRunId) ?? null;
