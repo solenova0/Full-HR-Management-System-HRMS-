@@ -101,14 +101,18 @@ export function FieldControl({
   onChange,
   error,
   id,
+  describedBy,
 }: {
   field: FieldDef;
   value: any;
   onChange: (value: any) => void;
   error?: string;
   id?: string;
+  describedBy?: string;
 }) {
   const inputId = id ?? `field-${field.name}`;
+  const invalid = Boolean(error);
+  const errorId = describedBy ?? (invalid ? `${inputId}-error` : undefined);
   if (field.type === "checkbox") {
     return (
       <div className="flex items-center gap-2 pt-1">
@@ -116,6 +120,8 @@ export function FieldControl({
           id={inputId}
           checked={Boolean(value)}
           disabled={field.disabled}
+          aria-invalid={invalid}
+          aria-describedby={errorId}
           onChange={(event) => onChange(event.target.checked)}
         />
         <label htmlFor={inputId} className="text-sm font-medium">
@@ -132,6 +138,8 @@ export function FieldControl({
         rows={field.rows ?? 3}
         placeholder={field.placeholder}
         disabled={field.disabled}
+        aria-invalid={invalid}
+        aria-describedby={errorId}
         onChange={(event) => onChange(event.target.value)}
       />
     );
@@ -142,6 +150,8 @@ export function FieldControl({
         id={inputId}
         value={value ?? ""}
         disabled={field.disabled}
+        aria-invalid={invalid}
+        aria-describedby={errorId}
         onChange={(event) => onChange(event.target.value)}
       >
         <option value="">{field.placeholder ?? "Select…"}</option>
@@ -163,7 +173,8 @@ export function FieldControl({
       step={field.step}
       min={field.min}
       max={field.max}
-      aria-invalid={Boolean(error)}
+      aria-invalid={invalid}
+      aria-describedby={errorId}
       onChange={(event) => onChange(event.target.value)}
     />
   );
@@ -184,38 +195,48 @@ export function FormFields({
 }) {
   return (
     <div className={cn("grid gap-4", columns === 2 ? "sm:grid-cols-2" : "grid-cols-1")}>
-      {fields.map((field) => (
-        <div
-          key={field.name}
-          className={cn(field.full || field.type === "textarea" || field.type === "checkbox" || columns === 1 ? "sm:col-span-2" : "sm:col-span-1")}
-        >
-          {field.type === "checkbox" ? (
-            <FieldControl
-              field={field}
-              value={values[field.name]}
-              error={errors[field.name]}
-              onChange={(value) => onChange(field.name, value)}
-            />
-          ) : (
-            <div className="space-y-1.5">
-              <label htmlFor={`field-${field.name}`} className="text-sm font-medium leading-none">
-                {field.label}
-                {field.required ? <span className="text-destructive"> *</span> : null}
-              </label>
+      {fields.map((field) => {
+        const errorId = `field-${field.name}-error`;
+        const helpId = `field-${field.name}-help`;
+        return (
+          <div
+            key={field.name}
+            className={cn(field.full || field.type === "textarea" || field.type === "checkbox" || columns === 1 ? "sm:col-span-2" : "sm:col-span-1")}
+          >
+            {field.type === "checkbox" ? (
               <FieldControl
                 field={field}
                 value={values[field.name]}
                 error={errors[field.name]}
+                describedBy={errors[field.name] ? errorId : undefined}
                 onChange={(value) => onChange(field.name, value)}
               />
-              {field.help && !errors[field.name] ? (
-                <p className="text-xs text-muted-foreground">{field.help}</p>
-              ) : null}
-            </div>
-          )}
-          {errors[field.name] ? <p className="mt-1 text-xs font-medium text-destructive">{errors[field.name]}</p> : null}
-        </div>
-      ))}
+            ) : (
+              <div className="space-y-1.5">
+                <label htmlFor={`field-${field.name}`} className="text-sm font-medium leading-none">
+                  {field.label}
+                  {field.required ? <span className="text-destructive"> *</span> : null}
+                </label>
+                <FieldControl
+                  field={field}
+                  value={values[field.name]}
+                  error={errors[field.name]}
+                  describedBy={errors[field.name] ? errorId : field.help ? helpId : undefined}
+                  onChange={(value) => onChange(field.name, value)}
+                />
+                {field.help && !errors[field.name] ? (
+                  <p id={helpId} className="text-xs text-muted-foreground">{field.help}</p>
+                ) : null}
+              </div>
+            )}
+            {errors[field.name] ? (
+              <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-destructive">
+                {errors[field.name]}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -335,7 +356,7 @@ export function FormDialog({
           <FormFields fields={fields} values={values} errors={errors} onChange={handleChange} columns={columns} />
           {children}
           {formError ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
               {formError}
             </div>
           ) : null}
