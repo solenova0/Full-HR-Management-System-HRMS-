@@ -83,8 +83,24 @@ export function DataTable<T extends Record<string, any>>({
           {rows.map((row, index) => (
             <tr
               key={getRowKey ? getRowKey(row, index) : (row.id ?? index)}
-              className={cn("border-b transition-colors hover:bg-muted/50", onRowClick && "cursor-pointer")}
+              className={cn(
+                "border-b transition-colors hover:bg-muted/50",
+                onRowClick &&
+                  "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              )}
+              tabIndex={onRowClick ? 0 : undefined}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onKeyDown={
+                onRowClick
+                  ? (event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onRowClick(row);
+                      }
+                    }
+                  : undefined
+              }
             >
               {columns.map((column) => (
                 <td key={column.key} className={cn("px-4 py-3 align-middle", column.className)}>
