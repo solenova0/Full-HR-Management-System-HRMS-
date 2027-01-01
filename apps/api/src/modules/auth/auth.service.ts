@@ -29,6 +29,8 @@ import type {
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
+  MfaConfirmEnrollmentDto,
+  MfaEnrollmentTokenDto,
   MfaVerifyDto,
   RegisterCompanyDto,
   ResendVerificationDto,
@@ -38,6 +40,7 @@ import type {
   VerifyEmailDto,
 } from "../../common/dto";
 import { BootstrapService } from "./bootstrap.service";
+import { MfaService, type MfaEnrollment } from "./mfa.service";
 import {
   hashRecoveryCode,
   normalizeRecoveryCode,
@@ -53,6 +56,12 @@ interface MembershipLookupRow {
   tenant_id: string;
   tenant_slug: string;
   membership_id: string;
+}
+
+export interface MfaEnrollmentChallenge {
+  requiresMfaEnrollment: true;
+  enrollmentToken: string;
+  expiresIn: number;
 }
 
 export interface AuthResult {
@@ -78,6 +87,7 @@ export class AuthService {
     private readonly bootstrap: BootstrapService,
     private readonly config: ConfigService,
     private readonly planLimits: PlanLimitsService,
+    private readonly mfa: MfaService,
   ) {}
 
   private get isProduction(): boolean {
@@ -166,12 +176,87 @@ export class AuthService {
     });
   }
 
-  private async resolveTenantAfterAuthentication(
+  private async tenantMfaRequired(tx: Prisma.TransactionClient, tenantId: string): Promise<boolean> {
+    const settings = await tx.tenantSettings.findUnique({ where: { tenantId } });
+    const features = (settings?.features ?? {}) as Record<string, unknown>;
+    return features.requireMfa === true;
+  }
+
+  private async mfaEnrollmentChallenge(
     account: { id: string; email: string },
+    tenantId: string,
+    membershipId: string,
+  ): Promise<MfaEnrollmentChallenge> {
+    const enrollmentToken = await this.session.signMfaEnrollmentToken(account.id, account.email, tenantId, membershipId);
+    return { requiresMfaEnrollment: true, enrollmentToken, expiresIn: this.session.mfaTtlSeconds };
+  }
+
+  private async assertEnrollmentContext(
+    tx: Prisma.TransactionClient,
+    payload: { sub: string; tenantId: string; membershipId: string },
+  ) {
+    const [membership, account, required] = await Promise.all([
+      tx.membership.findUnique({ where: { id: payload.membershipId } }),
+      tx.user.findUnique({ where: { id: payload.sub } }),
+      this.tenantMfaRequired(tx, payload.tenantId),
+    ]);
+    if (!membership || membership.userId !== payload.sub || membership.status !== "ACTIVE") {
+      throw forbidden("MEMBERSHIP_INACTIVE", "Your membership is not active");
+    }
+    if (!account || account.status !== "ACTIVE") {
+      throw unauthorized("ACCOUNT_INACTIVE", "Your account is not active");
+    }
+    if (!account.emailVerifiedAt) {
+      throw forbidden("EMAIL_NOT_VERIFIED", "Verify your email address before signing in");
+    }
+    if (!required) {
+      throw forbidden("MFA_NOT_REQUIRED", "This workspace does not require two-factor authentication");
+    }
+    return account;
+  }
+
+  async beginRequiredMfaEnrollment(input: MfaEnrollmentTokenDto): Promise<MfaEnrollment> {
+    const payload = await this.session.verifyMfaEnrollmentToken(input.enrollmentToken);
+    if (!payload) {
+      throw unauthorized("INVALID_MFA_ENROLLMENT_TOKEN", "MFA enrollment token is invalid or expired");
+    }
+    return this.tenantPrisma.run(payload.tenantId, async (tx) => {
+      await this.assertEnrollmentContext(tx, payload);
+      return this.mfa.enrollInTransaction(tx, {
+        tenantId: payload.tenantId,
+        userId: payload.sub,
+        membershipId: payload.membershipId,
+      });
+    });
+  }
+
+  async confirmRequiredMfaEnrollment(
+    input: MfaConfirmEnrollmentDto,
+  ): Promise<{ recoveryCodes: string[]; auth: AuthResult }> {
+    const payload = await this.session.verifyMfaEnrollmentToken(input.enrollmentToken);
+    if (!payload) {
+      throw unauthorized("INVALID_MFA_ENROLLMENT_TOKEN", "MFA enrollment token is invalid or expired");
+    }
+    const recoveryCodes = await this.tenantPrisma.run(payload.tenantId, async (tx) => {
+      await this.assertEnrollmentContext(tx, payload);
+      const result = await this.mfa.confirmInTransaction(
+        tx,
+        { tenantId: payload.tenantId, userId: payload.sub, membershipId: payload.membershipId },
+        input.code,
+      );
+      return result.recoveryCodes;
+    });
+    const auth = await this.completeLogin(payload.sub, payload.tenantId, payload.membershipId, "totp");
+    return { recoveryCodes, auth };
+  }
+
+  private async resolveTenantAfterAuthentication(
+    account: { id: string; email: string; mfaEnabled: boolean },
     tenantSlug: string | undefined,
     mfaMethod?: "totp" | "recovery_code",
   ): Promise<
     | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
+    | MfaEnrollmentChallenge
     | AuthResult
   > {
     let rows = await this.lookupMemberships(account.email);
@@ -195,6 +280,12 @@ export class AuthService {
     }
     const chosen = rows[0];
     if (!chosen) throw unauthorized("INVALID_CREDENTIALS", "Invalid email or password");
+    if (!account.mfaEnabled) {
+      const required = await this.tenantPrisma.run(chosen.tenant_id, (tx) =>
+        this.tenantMfaRequired(tx, chosen.tenant_id),
+      );
+      if (required) return this.mfaEnrollmentChallenge(account, chosen.tenant_id, chosen.membership_id);
+    }
     return this.completeLogin(account.id, chosen.tenant_id, chosen.membership_id, mfaMethod);
   }
 
@@ -418,6 +509,7 @@ export class AuthService {
   async login(input: LoginDto): Promise<
     | { requiresMfa: true; mfaToken: string; expiresIn: number }
     | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
+    | MfaEnrollmentChallenge
     | AuthResult
   > {
     const account = await this.prisma.user.findUnique({ where: { email: input.email } });
@@ -469,6 +561,7 @@ export class AuthService {
 
   async verifyMfa(input: MfaVerifyDto): Promise<
     | { requiresTenantSelection: true; tenantSelectionToken: string; tenants: { id: string; slug: string; name: string }[]; expiresIn: number }
+    | MfaEnrollmentChallenge
     | AuthResult
   > {
     const payload = await this.session.verifyMfaChallengeToken(input.mfaToken);
@@ -517,12 +610,20 @@ export class AuthService {
     return this.resolveTenantAfterAuthentication(account, input.tenantSlug ?? payload.tenantSlug, method);
   }
 
-  async selectTenant(input: SelectTenantDto): Promise<AuthResult> {
+  async selectTenant(input: SelectTenantDto): Promise<AuthResult | MfaEnrollmentChallenge> {
     const payload = await this.session.verifyTenantSelectionToken(input.tenantSelectionToken);
     if (!payload) throw unauthorized("INVALID_SELECTION_TOKEN", "Tenant selection has expired");
     const rows = await this.lookupMemberships(payload.email);
     const chosen = rows.find((row) => row.tenant_id === input.tenantId && row.user_id === payload.sub);
     if (!chosen) throw forbidden("TENANT_ACCESS_DENIED", "You do not have access to that company");
+    const account = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!account || account.status !== "ACTIVE") throw unauthorized("ACCOUNT_INACTIVE", "Your account is not active");
+    if (!account.mfaEnabled) {
+      const required = await this.tenantPrisma.run(chosen.tenant_id, (tx) =>
+        this.tenantMfaRequired(tx, chosen.tenant_id),
+      );
+      if (required) return this.mfaEnrollmentChallenge(account, chosen.tenant_id, chosen.membership_id);
+    }
     return this.completeLogin(payload.sub, chosen.tenant_id, chosen.membership_id);
   }
 
@@ -560,6 +661,9 @@ export class AuthService {
       if (!membership || membership.status !== "ACTIVE") throw unauthorized("MEMBERSHIP_INACTIVE", "Your membership is not active");
       const account = await tx.user.findUnique({ where: { id: session.userId } });
       if (!account || account.status !== "ACTIVE") throw unauthorized("ACCOUNT_INACTIVE", "Your account is not active");
+      if (!account.mfaEnabled && (await this.tenantMfaRequired(tx, tenantId))) {
+        throw forbidden("MFA_ENROLLMENT_REQUIRED", "This workspace requires two-factor authentication");
+      }
       await tx.refreshToken.update({ where: { id: stored.id }, data: { usedAt: new Date() } });
       const rotated = await this.session.rotateRefreshToken(tx, tenantId, session);
       const accessToken = await this.session.signAccessToken(tenantId, session.userId, session.membershipId, session.id);

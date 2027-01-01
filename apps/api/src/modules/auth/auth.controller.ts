@@ -9,7 +9,9 @@ import {
   ForgotPasswordDto,
   LoginDto,
   MfaConfirmDto,
+  MfaConfirmEnrollmentDto,
   MfaDisableDto,
+  MfaEnrollmentTokenDto,
   MfaRegenerateRecoveryCodesDto,
   MfaVerifyDto,
   RegisterCompanyDto,
@@ -56,7 +58,9 @@ export class AuthController {
   @ApiOperation({ summary: "Authenticate with email and password" })
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) res: Response) {
     const result = await this.auth.login(body);
-    if ("requiresTenantSelection" in result || "requiresMfa" in result) return { data: result };
+    if ("requiresTenantSelection" in result || "requiresMfa" in result || "requiresMfaEnrollment" in result) {
+      return { data: result };
+    }
     return this.respondWithSession(res, result);
   }
 
@@ -67,8 +71,30 @@ export class AuthController {
   @ApiOperation({ summary: "Verify an MFA challenge and complete sign-in" })
   async verifyMfa(@Body() body: MfaVerifyDto, @Res({ passthrough: true }) res: Response) {
     const result = await this.auth.verifyMfa(body);
-    if ("requiresTenantSelection" in result) return { data: result };
+    if ("requiresTenantSelection" in result || "requiresMfaEnrollment" in result) return { data: result };
     return this.respondWithSession(res, result);
+  }
+
+  @Public()
+  @RateLimit(30, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/enrollment/begin")
+  @ApiOperation({ summary: "Begin required MFA enrollment for a tenant policy challenge" })
+  async beginRequiredMfaEnrollment(@Body() body: MfaEnrollmentTokenDto) {
+    return { data: await this.auth.beginRequiredMfaEnrollment(body) };
+  }
+
+  @Public()
+  @RateLimit(30, 300)
+  @HttpCode(HttpStatus.OK)
+  @Post("mfa/enrollment/confirm")
+  @ApiOperation({ summary: "Confirm required MFA enrollment and complete sign-in" })
+  async confirmRequiredMfaEnrollment(
+    @Body() body: MfaConfirmEnrollmentDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.confirmRequiredMfaEnrollment(body);
+    return this.respondWithSession(res, result.auth, { recoveryCodes: result.recoveryCodes });
   }
 
   @Public()
@@ -78,6 +104,7 @@ export class AuthController {
   @ApiOperation({ summary: "Select a tenant after a multi-tenant login" })
   async selectTenant(@Body() body: SelectTenantDto, @Res({ passthrough: true }) res: Response) {
     const result = await this.auth.selectTenant(body);
+    if ("requiresMfaEnrollment" in result) return { data: result };
     return this.respondWithSession(res, result);
   }
 
