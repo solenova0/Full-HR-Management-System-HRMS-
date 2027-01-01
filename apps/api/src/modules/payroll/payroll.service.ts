@@ -57,6 +57,12 @@ interface PayrollRulesPatch {
     capBase?: string | null;
   };
   unpaidLeaveTypeCodes?: string[];
+  finalSettlement?: {
+    leaveEncashmentEnabled?: boolean;
+    gratuityEnabled?: boolean;
+    gratuityDaysPerYear?: string;
+    gratuityEligibilityMonths?: number;
+  };
 }
 
 const CALCULABLE_RUN_STATUSES: readonly string[] = ["DRAFT", "CALCULATED", "FAILED"];
@@ -145,6 +151,17 @@ export class PayrollService {
             : base.pensionPolicy.capBase,
       },
       unpaidLeaveTypeCodes: patch.unpaidLeaveTypeCodes ?? base.unpaidLeaveTypeCodes,
+      finalSettlement: {
+        leaveEncashmentEnabled:
+          patch.finalSettlement?.leaveEncashmentEnabled ?? base.finalSettlement.leaveEncashmentEnabled,
+        gratuityEnabled: patch.finalSettlement?.gratuityEnabled ?? base.finalSettlement.gratuityEnabled,
+        gratuityDaysPerYear:
+          patch.finalSettlement?.gratuityDaysPerYear !== undefined
+            ? String(patch.finalSettlement.gratuityDaysPerYear)
+            : base.finalSettlement.gratuityDaysPerYear,
+        gratuityEligibilityMonths:
+          patch.finalSettlement?.gratuityEligibilityMonths ?? base.finalSettlement.gratuityEligibilityMonths,
+      },
     };
   }
 
@@ -167,6 +184,16 @@ export class PayrollService {
     }
     if (rules.pensionPolicy.capBase !== null && dec(rules.pensionPolicy.capBase).lt(0)) {
       fail("pension capBase cannot be negative");
+    }
+    if (dec(rules.finalSettlement.gratuityDaysPerYear).lte(0) || dec(rules.finalSettlement.gratuityDaysPerYear).gt(365)) {
+      fail("gratuityDaysPerYear must be between 0 and 365");
+    }
+    if (
+      !Number.isInteger(rules.finalSettlement.gratuityEligibilityMonths) ||
+      rules.finalSettlement.gratuityEligibilityMonths < 0 ||
+      rules.finalSettlement.gratuityEligibilityMonths > 120
+    ) {
+      fail("gratuityEligibilityMonths must be an integer between 0 and 120");
     }
     let previous = dec(0);
     let nullSeen = false;

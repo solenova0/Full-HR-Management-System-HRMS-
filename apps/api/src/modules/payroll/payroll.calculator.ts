@@ -26,6 +26,12 @@ export interface PayrollRulesSnapshot {
     capBase: string | null;
   };
   unpaidLeaveTypeCodes: string[];
+  finalSettlement: {
+    leaveEncashmentEnabled: boolean;
+    gratuityEnabled: boolean;
+    gratuityDaysPerYear: string;
+    gratuityEligibilityMonths: number;
+  };
 }
 
 export function defaultPayrollRules(): PayrollRulesSnapshot {
@@ -40,6 +46,12 @@ export function defaultPayrollRules(): PayrollRulesSnapshot {
     taxPolicy: { mode: "NONE", ratePercent: "0", standardDeduction: "0", brackets: [] },
     pensionPolicy: { enabled: false, employeeRatePercent: "0", employerRatePercent: "0", capBase: null },
     unpaidLeaveTypeCodes: ["UNPAID"],
+    finalSettlement: {
+      leaveEncashmentEnabled: true,
+      gratuityEnabled: true,
+      gratuityDaysPerYear: "30",
+      gratuityEligibilityMonths: 12,
+    },
   };
 }
 

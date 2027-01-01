@@ -127,6 +127,15 @@ export const payrollRulesSchema = z.object({
     .partial()
     .optional(),
   unpaidLeaveTypeCodes: z.array(z.string().trim().min(1).max(30)).max(50).optional(),
+  finalSettlement: z
+    .object({
+      leaveEncashmentEnabled: z.boolean(),
+      gratuityEnabled: z.boolean(),
+      gratuityDaysPerYear: decimalStringSchema,
+      gratuityEligibilityMonths: z.coerce.number().int().min(0).max(120),
+    })
+    .partial()
+    .optional(),
 });
 
 export const payslipListQuerySchema = paginationQuerySchema.extend({
