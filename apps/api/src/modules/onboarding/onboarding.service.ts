@@ -14,7 +14,16 @@ import { badRequest, conflict, forbidden, notFound } from "../../common/errors";
 import { OutboxService } from "../../common/outbox.service";
 import { pageArgs, paginated } from "../../common/pagination";
 import { TenantPrismaService } from "../../common/prisma/tenant-prisma.service";
-import { addDays, parseDateOnly } from "../../common/utils";
+import { addDays, formatDateOnly, parseDateOnly } from "../../common/utils";
+
+export interface AutoOnboardingSummary {
+  id: string;
+  employeeId: string;
+  templateId: string;
+  startDate: Date;
+  status: string;
+  taskCount: number;
+}
 
 const EMPLOYEE_SUMMARY_SELECT = {
   id: true,
@@ -318,6 +327,92 @@ export class OnboardingService {
       await this.access.assertVisible(tx, user, instance.employeeId);
       return this.instanceDetail(tx, user.tenantId, id);
     });
+  }
+
+  async autoCreateInstance(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    employee: { id: string; departmentId: string | null; hireDate: Date },
+    source: string,
+  ): Promise<AutoOnboardingSummary | null> {
+    const templates = await tx.onboardingTemplate.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { createdAt: "asc" },
+    });
+    const template =
+      templates.find((item) => item.departmentId && item.departmentId === employee.departmentId) ??
+      templates.find((item) => item.departmentId === null) ??
+      templates[0] ??
+      null;
+    if (!template) return null;
+    const active = await tx.onboardingInstance.findFirst({
+      where: { tenantId, employeeId: employee.id, status: { in: ["PENDING", "IN_PROGRESS"] as never[] } },
+    });
+    if (active) return null;
+    const templateTasks = await tx.onboardingTemplateTask.findMany({
+      where: { tenantId, templateId: template.id },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    });
+    const startDate = employee.hireDate;
+    const instance = await tx.onboardingInstance.create({
+      data: {
+        tenantId,
+        employeeId: employee.id,
+        templateId: template.id,
+        startDate,
+        status: "PENDING",
+      },
+    });
+    if (templateTasks.length > 0) {
+      await tx.onboardingTask.createMany({
+        data: templateTasks.map((task) => ({
+          tenantId,
+          onboardingId: instance.id,
+          title: task.title,
+          description: task.description,
+          category: task.category,
+          dueDate: addDays(startDate, task.dueOffsetDays),
+          assigneeRole: task.assigneeRole,
+          status: "PENDING",
+          sortOrder: task.sortOrder,
+        })),
+      });
+    }
+    const startDateText = formatDateOnly(startDate);
+    await this.audit.record(tx, {
+      tenantId,
+      action: "onboarding.created",
+      entityType: "OnboardingInstance",
+      entityId: instance.id,
+      after: {
+        employeeId: instance.employeeId,
+        templateId: instance.templateId,
+        startDate: startDateText,
+        taskCount: templateTasks.length,
+        source,
+      },
+    });
+    await this.outbox.emit(tx, {
+      tenantId,
+      aggregateType: "OnboardingInstance",
+      aggregateId: instance.id,
+      eventType: "onboarding.started",
+      payload: {
+        onboardingId: instance.id,
+        employeeId: instance.employeeId,
+        templateId: template.id,
+        startDate: startDateText,
+        taskCount: templateTasks.length,
+      },
+    });
+    return {
+      id: instance.id,
+      employeeId: instance.employeeId,
+      templateId: template.id,
+      startDate: instance.startDate,
+      status: instance.status,
+      taskCount: templateTasks.length,
+    };
   }
 
   async createInstance(user: AuthUser, input: CreateOnboardingDto) {
