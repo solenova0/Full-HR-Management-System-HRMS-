@@ -50,6 +50,7 @@ function makeHarness(options: { account?: ReturnType<typeof makeAccount> } = {})
       findUnique: jest.fn().mockResolvedValue(account),
       update: jest.fn().mockResolvedValue(account),
     },
+    tenantSettings: { findUnique: jest.fn().mockResolvedValue({ features: {} }) },
   };
   const tenantPrisma = {
     run: jest.fn((_tenantId: string, callback: (client: typeof tx) => unknown) => callback(tx)),

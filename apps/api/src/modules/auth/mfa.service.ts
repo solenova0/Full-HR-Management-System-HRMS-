@@ -36,6 +36,13 @@ export interface MfaStatus {
   pending: boolean;
   enabledAt: Date | null;
   recoveryCodesRemaining: number;
+  tenantRequired: boolean;
+}
+
+export interface MfaActor {
+  tenantId: string;
+  userId: string;
+  membershipId: string;
 }
 
 export interface MfaVerificationResult {
@@ -84,111 +91,126 @@ export class MfaService {
 
   async status(user: AuthUser): Promise<MfaStatus> {
     return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const account = await this.accountFor(tx, user.userId);
+      const [account, settings] = await Promise.all([
+        this.accountFor(tx, user.userId),
+        tx.tenantSettings.findUnique({ where: { tenantId: user.tenantId } }),
+      ]);
       const pending = Boolean(
         account.mfaPendingSecret &&
           account.mfaPendingExpiresAt &&
           account.mfaPendingExpiresAt.getTime() > Date.now(),
       );
+      const features = (settings?.features ?? {}) as Record<string, unknown>;
       return {
         enabled: account.mfaEnabled,
         pending,
         enabledAt: account.mfaEnabledAt,
         recoveryCodesRemaining: remainingRecoveryCodes(account.mfaBackupCodes),
+        tenantRequired: features.requireMfa === true,
       };
     });
   }
 
   async enroll(user: AuthUser): Promise<MfaEnrollment> {
-    return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const account = await this.accountFor(tx, user.userId);
-      if (account.mfaEnabled) {
-        throw conflict("MFA_ALREADY_ENABLED", "Two-factor authentication is already enabled");
-      }
-      const secret = generateBase32Secret();
-      const expiresAt = new Date(Date.now() + this.enrollmentTtlMinutes * 60_000);
-      await tx.user.update({
-        where: { id: user.userId },
-        data: {
-          mfaPendingSecret: this.crypto.encrypt(secret),
-          mfaPendingExpiresAt: expiresAt,
-        },
-      });
-      await this.audit.record(tx, {
-        tenantId: user.tenantId,
-        action: "auth.mfa_enrollment_started",
-        entityType: "User",
-        entityId: user.userId,
-        actorUserId: user.userId,
-        actorMembershipId: user.membershipId,
-      });
-      return {
-        secret,
-        otpauthUrl: buildOtpAuthUrl(
-          secret,
-          account.email,
-          this.issuer,
-          MFA_TOTP_STEP_SECONDS,
-          MFA_TOTP_DIGITS,
-        ),
-        expiresAt,
-        issuer: this.issuer,
-      };
+    return this.tenantPrisma.run(user.tenantId, (tx) =>
+      this.enrollInTransaction(tx, { tenantId: user.tenantId, userId: user.userId, membershipId: user.membershipId }),
+    );
+  }
+
+  async enrollInTransaction(tx: Prisma.TransactionClient, actor: MfaActor): Promise<MfaEnrollment> {
+    const account = await this.accountFor(tx, actor.userId);
+    if (account.mfaEnabled) {
+      throw conflict("MFA_ALREADY_ENABLED", "Two-factor authentication is already enabled");
+    }
+    const secret = generateBase32Secret();
+    const expiresAt = new Date(Date.now() + this.enrollmentTtlMinutes * 60_000);
+    await tx.user.update({
+      where: { id: actor.userId },
+      data: {
+        mfaPendingSecret: this.crypto.encrypt(secret),
+        mfaPendingExpiresAt: expiresAt,
+      },
     });
+    await this.audit.record(tx, {
+      tenantId: actor.tenantId,
+      action: "auth.mfa_enrollment_started",
+      entityType: "User",
+      entityId: actor.userId,
+      actorUserId: actor.userId,
+      actorMembershipId: actor.membershipId,
+    });
+    return {
+      secret,
+      otpauthUrl: buildOtpAuthUrl(secret, account.email, this.issuer, MFA_TOTP_STEP_SECONDS, MFA_TOTP_DIGITS),
+      expiresAt,
+      issuer: this.issuer,
+    };
   }
 
   async confirm(user: AuthUser, input: MfaConfirmDto): Promise<{ enabled: true; recoveryCodes: string[] }> {
-    return this.tenantPrisma.run(user.tenantId, async (tx) => {
-      const account = await this.accountFor(tx, user.userId);
-      if (account.mfaEnabled) {
-        throw conflict("MFA_ALREADY_ENABLED", "Two-factor authentication is already enabled");
-      }
-      if (
-        !account.mfaPendingSecret ||
-        !account.mfaPendingExpiresAt ||
-        account.mfaPendingExpiresAt.getTime() <= Date.now()
-      ) {
-        throw badRequest("MFA_ENROLLMENT_EXPIRED", "Start enrollment again to get a new authenticator secret");
-      }
-      const secret = this.decryptSecret(account.mfaPendingSecret);
-      if (!secret) {
-        throw badRequest("MFA_ENROLLMENT_INVALID", "Start enrollment again to get a new authenticator secret");
-      }
-      const verified = verifyTotp(secret, input.code, {
-        stepSeconds: MFA_TOTP_STEP_SECONDS,
-        digits: MFA_TOTP_DIGITS,
-        window: MFA_TOTP_WINDOW,
-      });
-      if (!verified.valid || verified.step === undefined) {
-        throw badRequest("INVALID_MFA_CODE", "The authenticator code is invalid");
-      }
-      const recoveryCodes = generateRecoveryCodes(MFA_RECOVERY_CODE_COUNT);
-      const now = new Date();
-      await tx.user.update({
-        where: { id: user.userId },
-        data: {
-          mfaEnabled: true,
-          mfaSecret: account.mfaPendingSecret,
-          mfaPendingSecret: null,
-          mfaPendingExpiresAt: null,
-          mfaEnabledAt: now,
-          mfaLastUsedStep: verified.step,
-          mfaBackupCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      });
-      await this.audit.record(tx, {
-        tenantId: user.tenantId,
-        action: "auth.mfa_enabled",
-        entityType: "User",
-        entityId: user.userId,
-        actorUserId: user.userId,
-        actorMembershipId: user.membershipId,
-        after: { recoveryCodesIssued: recoveryCodes.length },
-      });
-      return { enabled: true, recoveryCodes };
+    return this.tenantPrisma.run(user.tenantId, (tx) =>
+      this.confirmInTransaction(
+        tx,
+        { tenantId: user.tenantId, userId: user.userId, membershipId: user.membershipId },
+        input.code,
+      ),
+    );
+  }
+
+  async confirmInTransaction(
+    tx: Prisma.TransactionClient,
+    actor: MfaActor,
+    code: string,
+  ): Promise<{ enabled: true; recoveryCodes: string[] }> {
+    const account = await this.accountFor(tx, actor.userId);
+    if (account.mfaEnabled) {
+      throw conflict("MFA_ALREADY_ENABLED", "Two-factor authentication is already enabled");
+    }
+    if (
+      !account.mfaPendingSecret ||
+      !account.mfaPendingExpiresAt ||
+      account.mfaPendingExpiresAt.getTime() <= Date.now()
+    ) {
+      throw badRequest("MFA_ENROLLMENT_EXPIRED", "Start enrollment again to get a new authenticator secret");
+    }
+    const secret = this.decryptSecret(account.mfaPendingSecret);
+    if (!secret) {
+      throw badRequest("MFA_ENROLLMENT_INVALID", "Start enrollment again to get a new authenticator secret");
+    }
+    const verified = verifyTotp(secret, code, {
+      stepSeconds: MFA_TOTP_STEP_SECONDS,
+      digits: MFA_TOTP_DIGITS,
+      window: MFA_TOTP_WINDOW,
     });
+    if (!verified.valid || verified.step === undefined) {
+      throw badRequest("INVALID_MFA_CODE", "The authenticator code is invalid");
+    }
+    const recoveryCodes = generateRecoveryCodes(MFA_RECOVERY_CODE_COUNT);
+    const now = new Date();
+    await tx.user.update({
+      where: { id: actor.userId },
+      data: {
+        mfaEnabled: true,
+        mfaSecret: account.mfaPendingSecret,
+        mfaPendingSecret: null,
+        mfaPendingExpiresAt: null,
+        mfaEnabledAt: now,
+        mfaLastUsedStep: verified.step,
+        mfaBackupCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+    });
+    await this.audit.record(tx, {
+      tenantId: actor.tenantId,
+      action: "auth.mfa_enabled",
+      entityType: "User",
+      entityId: actor.userId,
+      actorUserId: actor.userId,
+      actorMembershipId: actor.membershipId,
+      after: { recoveryCodesIssued: recoveryCodes.length },
+    });
+    return { enabled: true, recoveryCodes };
   }
 
   async verifySecondFactor(
