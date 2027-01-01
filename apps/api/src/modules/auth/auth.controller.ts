@@ -189,6 +189,14 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Delete("sessions")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Revoke all other active sessions for the authenticated user" })
+  async revokeOtherSessions(@CurrentUser() user: AuthUser) {
+    return { data: await this.auth.revokeOtherSessions(user) };
+  }
+
+  @ApiBearerAuth()
   @Get("mfa/status")
   @ApiOperation({ summary: "Get the authenticated user's MFA status" })
   async mfaStatus(@CurrentUser() user: AuthUser) {

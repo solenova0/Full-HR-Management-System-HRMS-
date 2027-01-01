@@ -556,6 +556,49 @@ describe("AuthService session management", () => {
     );
   });
 
+  it("revokes all other active sessions and their refresh tokens", async () => {
+    const { service, tx, audit } = makeHarness();
+    const others = ["55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"];
+    tx.session.findMany.mockResolvedValue(others.map((id) => ({ id })));
+    await expect(service.revokeOtherSessions(user)).resolves.toEqual({ revoked: 2 });
+    expect(tx.session.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId,
+          userId,
+          id: { not: "44444444-4444-4444-8444-444444444444" },
+          revokedAt: null,
+          expiresAt: expect.objectContaining({ gt: expect.any(Date) }),
+        }),
+        select: { id: true },
+      }),
+    );
+    expect(tx.session.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: others }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { sessionId: { in: others }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: "auth.other_sessions_revoked",
+        entityId: userId,
+        after: { revokedSessions: 2 },
+      }),
+    );
+  });
+
+  it("does nothing when the user has no other active sessions", async () => {
+    const { service, tx, audit } = makeHarness();
+    await expect(service.revokeOtherSessions(user)).resolves.toEqual({ revoked: 0 });
+    expect(tx.session.updateMany).not.toHaveBeenCalled();
+    expect(tx.refreshToken.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it("returns not found for expired, revoked or unknown sessions", async () => {
     const { service, tx } = makeHarness();
     tx.session.findFirst.mockResolvedValue({ revokedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) });

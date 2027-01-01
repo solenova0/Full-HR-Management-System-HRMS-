@@ -752,6 +752,39 @@ export class AuthService {
     return { revoked: true };
   }
 
+  async revokeOtherSessions(user: AuthUser): Promise<{ revoked: number }> {
+    return this.tenantPrisma.run(user.tenantId, async (tx) => {
+      const now = new Date();
+      const sessions = await tx.session.findMany({
+        where: {
+          tenantId: user.tenantId,
+          userId: user.userId,
+          id: { not: user.sessionId },
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { id: true },
+      });
+      const ids = sessions.map((session) => session.id);
+      if (ids.length === 0) return { revoked: 0 };
+      await tx.session.updateMany({ where: { id: { in: ids }, revokedAt: null }, data: { revokedAt: now } });
+      await tx.refreshToken.updateMany({
+        where: { sessionId: { in: ids }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await this.audit.record(tx, {
+        tenantId: user.tenantId,
+        action: "auth.other_sessions_revoked",
+        entityType: "User",
+        entityId: user.userId,
+        actorUserId: user.userId,
+        actorMembershipId: user.membershipId,
+        after: { revokedSessions: ids.length },
+      });
+      return { revoked: ids.length };
+    });
+  }
+
   async verifyEmail(input: VerifyEmailDto): Promise<{ verified: true }> {
     const tenantId = this.crypto.tenantIdFromToken(input.token);
     if (!tenantId) throw badRequest("INVALID_TOKEN", "Verification token is invalid");
