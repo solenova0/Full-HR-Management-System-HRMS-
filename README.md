@@ -23,17 +23,22 @@ downloads, an offboarding report, automatic onboarding provisioning on direct
 employee creation, a configurable statutory final-settlement estimate, active
 session listing/revocation (including sign out of all other sessions), tenant-
 enforced MFA policy, stricter route-level permission metadata for attendance and
-leave, accessibility fixes, and broader API/web unit tests. Remaining Medium/Low
-items are tracked in
+leave, accessibility fixes, and broader API/web unit tests. The 2027-01-02 pass
+fixed the backup verification workflow's shared-contract build and retained its
+verification log artifact, and added 19 API service/worker suites (131 tests)
+covering health, audit, attendance, leave, employees, organization, workers,
+training, performance, and recruitment. Remaining Medium/Low items are tracked
+in
 [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md). The authoritative SRS was never
 supplied, so SRS-specific mapping remains `BLOCKED` (the master prompt and
 design docs are the working baseline).
 
-- Build (4/4), lint (6/6), typecheck (6/6), Prisma validate, Compose config,
-  and unit tests passed on 2027-01-01: API 31 suites / 202 tests, web 17 files /
-  59 tests (261 total). Playwright E2E baseline passed 7/7 on 2026-12-29; the
-  MFA challenge UI spec was added and full E2E/quarantine live checks require
-  running services.
+- Build (4/4), lint (6/6), typecheck (6/6), and unit tests passed on
+  2027-01-02: API 50 suites / 333 tests, web 17 files / 59 tests (392 total).
+  Prisma validate and Compose config passed 2027-01-01. Playwright E2E baseline
+  passed 7/7 on 2026-12-29; the MFA challenge UI spec was added and full
+  E2E/quarantine live checks require running services.
+  The backup verification workflow fix awaits a manual dispatch after push.
   Production dependency audit, Compose config, worker scheduled-job smoke,
   metrics/plan-limit/CSP live checks, and CSP-active E2E passed on 2026-12-27.
   Baseline Gitleaks scan, manual restore drill, and four-migration fresh deploy
@@ -49,7 +54,7 @@ design docs are the working baseline).
   CSV/JSON/XLSX/PDF), notifications, settings, billing plans, audit, and
   active-session management. MFA (including tenant policy), malware
   scanning/quarantine, and backup verification have unit/script/workflow
-  coverage through 2027-01-01.
+  coverage through 2027-01-02.
 - See [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md),
   [`docs/FINAL_COMPLETION_REPORT.md`](docs/FINAL_COMPLETION_REPORT.md), and
   [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md).
@@ -169,7 +174,8 @@ and [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
   checksum/archive, restores into a scratch DB (must differ from live), asserts
   core tables, migrations, forced RLS, and optional `VERIFY_MIN_TENANTS`, then
   drops the scratch DB; `.github/workflows/backup-verify.yml` runs a seeded drill
-  daily at 03:30 UTC and on manual dispatch.
+  daily at 03:30 UTC and on manual dispatch, building `@hrms/contracts` before
+  seeding and uploading `backup-verification.log` for diagnosis.
 - **Health probes:** `/health/live`, `/health/ready` (plus `/api/v1` aliases);
   readiness returns `503` when PostgreSQL is unavailable.
 - **Metrics:** opt-in Prometheus `GET /metrics` on the API with
