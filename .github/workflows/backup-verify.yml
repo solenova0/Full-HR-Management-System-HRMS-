@@ -66,6 +66,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm --filter @hrms/api db:generate
 
+      - name: Build shared contracts
+        run: pnpm --filter @hrms/contracts build
+
       - name: Create runtime database role
         run: |
           docker run --rm -i --network host -e PGPASSWORD=hrms_owner_password postgres:17 \
