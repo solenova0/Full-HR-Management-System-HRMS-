@@ -1,7 +1,7 @@
 # Security
 
 This document records the implemented security controls, verification results,
-and residual risks for the HRMS. It reflects the code as of 2027-01-01.
+and residual risks for the HRMS. It reflects the code as of 2027-01-02.
 
 ## Architecture and trust boundaries
 
@@ -164,6 +164,19 @@ and residual risks for the HRMS. It reflects the code as of 2027-01-01.
 - Passwords/tokens/secrets are not logged. Structured logging is minimal Nest
   logger output; shipping to a centralized log stack is an operational task.
 
+## Verification performed (2027-01-02 coverage pass)
+
+- Full local `pnpm test` passed API 50 suites/333 tests and web 17 files/59
+  tests (392 total); `pnpm build` 4/4, `pnpm lint` 6/6, and `pnpm typecheck`
+  6/6 passed 2027-01-02.
+- New suites directly exercise tenant/employee scoping and permission behavior
+  for attendance, leave, employees, organization, training, performance, and
+  recruitment, plus audit query/hash-chain checks, health readiness checks,
+  outbox retry/rollback behavior, queue config/producer safety, and email
+  recipient/link handling.
+- Backup verification workflow fix builds `@hrms/contracts` before seeding and
+  retains `backup-verification.log` as an artifact; re-dispatch pending push.
+
 ## Verification performed (2027-01-01 sessions/reporting/access pass)
 
 - `auth.service.spec.ts` (26 tests) covers active-session listing with current
@@ -180,8 +193,9 @@ and residual risks for the HRMS. It reflects the code as of 2027-01-01.
   route permissions and that every module route handler declares permission
   metadata except intentionally authenticated self-service `GET /employees/me`.
 - `notifications.service.spec.ts` and `settings.service.spec.ts` cover
-  ownership/recipient validation and settings audit diffs; full local run on
-  2027-01-01 passed API 31 suites/202 tests and web 17 files/59 tests.
+  ownership/recipient validation and settings audit diffs; 2027-01-01 local run
+  passed API 31 suites/202 tests and web 17 files/59 tests (superseded by the
+  2027-01-02 392-test run).
 
 ## Verification performed (2026-12-31 MFA pass)
 

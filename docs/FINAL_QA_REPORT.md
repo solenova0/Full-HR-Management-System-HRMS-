@@ -1,12 +1,11 @@
 # Final QA and Release Audit Report
 
 **Audit date:** 2026-12-26
-**Latest addendum:** 2027-01-01 (sessions, PDF/XLSX exports, statutory final
-settlement, offboarding report, accessibility and test expansion; see updated
-sections 4–9 below)
+**Latest addendum:** 2027-01-02 (backup verification CI fix and 19-suite/131-test
+service/worker coverage expansion; see updated sections 4–9 below)
 **Auditor:** Independent QA/security review pass executed in the repository
-**Release candidate:** `main` through the 2027-01-01 commits (MFA, document
-malware scanning, backup verification, PDF/XLSX exports, statutory final
+**Release candidate:** `main` through the 2027-01-02 commits (MFA, document
+malware scanning, backup verification fix, PDF/XLSX exports, statutory final
 settlement, session management, offboarding report, accessibility/test pass)
 **Verdict:** **Conditionally ready for non-production/staging validation.**
 No Critical or High severity application defects were found in the executed
@@ -81,21 +80,21 @@ subscription; health endpoints; backup and restore.
 
 ## 4. Automated tests (executed)
 
-Latest executed results (2027-01-01 unless noted):
+Latest executed results (2027-01-02 unless noted):
 
 | Suite | Command | Result |
 |---|---|---|
-| Build | `pnpm build` | 4/4 tasks passed |
-| Lint | `pnpm lint` | 6/6 tasks passed |
-| Typecheck | `pnpm typecheck` | 6/6 tasks passed |
-| Unit | `pnpm test` | API 31 suites / 202 tests, web 17 files / 59 tests (261 total) passed 2027-01-01; baseline 2026-12-29 counted 77 |
+| Build | `pnpm build` | 4/4 tasks passed 2027-01-02 |
+| Lint | `pnpm lint` | 6/6 tasks passed 2027-01-02 |
+| Typecheck | `pnpm typecheck` | 6/6 tasks passed 2027-01-02 |
+| Unit | `pnpm test` | API 50 suites / 333 tests, web 17 files / 59 tests (392 total) passed 2027-01-02; baseline 2026-12-29 counted 77 |
 | E2E | `pnpm test:e2e` | 7/7 passed 2026-12-29 (smoke/offboarding/auth-security); MFA challenge UI spec added 2026-12-31, not yet executed (services not running) |
 | Schema | `prisma validate` | Valid 2027-01-01 (`DocumentScanStatus`/quarantine/MFA schema) |
 | Migrations | Fresh deploy | Four migrations deployed to scratch DB 2026-12-29; MFA (`20261231000000_mfa`) and malware (`20261231010000_document_malware_scan`) added 2026-12-31, fresh-deploy pending |
-| Backup verification | `bash -n infra/scripts/*.sh`; `verify-backup.sh`; workflow | Script syntax passed 2026-12-31; manual `backup.sh`+`restore.sh` drill restored 38 tenants / 1 migration on 2026-12-26; automated verify script/workflow added, live execution pending |
+| Backup verification | `bash -n infra/scripts/*.sh`; `verify-backup.sh`; workflow | Script syntax passed 2026-12-31; manual `backup.sh`+`restore.sh` drill restored 38 tenants / 1 migration on 2026-12-26; 2027-01-02 fixed failed run 53286227261 (contracts build + log artifact); re-dispatch pending |
 | Audit | `pnpm audit --prod --audit-level high` | No known vulnerabilities (last run 2026-12-27) |
 | Secret scan | Gitleaks v8.28.0 with `.gitleaks.toml` | No leaks (last run 2026-12-26; rerun before release) |
-| Compose | `docker compose config -q` | Valid (re-checked 2027-01-01) |
+| Compose | `docker compose config -q` | Valid (re-checked 2027-01-01; not rerun 2027-01-02) |
 | API image | `docker build -f infra/docker/api.Dockerfile -t hrms-api:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
 | Web image | `docker build -f infra/docker/web.Dockerfile -t hrms-web:local .` | Built; non-root `node` (2026-12-26 baseline; rebuild at release) |
 
@@ -131,6 +130,13 @@ Latest executed results (2027-01-01 unless noted):
   effective, route-level `@RequireAnyPermission` for attendance/leave, UI
   accessibility fixes, and expanded tests. New unit/component coverage brings
   totals to API 31 suites/202 tests and web 17 files/59 tests (261 total).
+- **2027-01-02:** fixed `.github/workflows/backup-verify.yml` to build
+  `@hrms/contracts` before seeding (failed run 53286227261 reached
+  `Seed demo tenant`) and to capture `backup-verification.log` as an artifact;
+  added 19 API service/worker suites / 131 tests across health, audit,
+  attendance, leave, employees, organization, workers, training, performance,
+  and recruitment, bringing totals to API 50 suites/333 tests and web 17 files/
+  59 tests (**392 total**).
 - Prior new unit coverage: auth 3 suites/30 tests, documents 5 suites/21 tests;
   web utility status-tone assertions (117 tests at 2026-12-31).
 
@@ -160,8 +166,9 @@ Latest executed results (2027-01-01 unless noted):
   remain (KI-007).
 - M-07 Images built locally as non-root `node`; full Compose runtime, registry
   pushes, CI execution, and staging/production deployment not performed.
-  **Narrowed:** backup-verification workflow added 2026-12-31; all workflows and
-  full stack still not executed in GitHub/staging.
+  **Narrowed:** backup-verification workflow added 2026-12-31 and fixed
+  2027-01-02 (contracts build + log artifact); all workflows and full stack
+  still not executed in GitHub/staging.
 
 **Low:** PDF payslips (KI-008), XLSX/PDF report exports (KI-009), auto-onboarding
 on direct employee creation and statutory final-settlement estimate (KI-010),
@@ -197,8 +204,9 @@ contract.
 - **Logging/monitoring:** request IDs and audit logging present; metrics/alert
   stack absent (M-06).
 - **Backup/restore:** manual script drill passed into scratch DB; automated
-  `verify-backup.sh` + scheduled CI workflow added 2026-12-31; production-sized
-  drill still required.
+  `verify-backup.sh` + scheduled CI workflow added 2026-12-31; failed run
+  53286227261 fixed 2027-01-02 (build contracts before seed, retain log
+  artifact); re-dispatch and production-sized drill still required.
 - **Docker:** Compose configuration valid; API (`hrms-api:local`) and web
   (`hrms-web:local`) images built successfully from multi-stage Dockerfiles
   with non-root `node` runtime and healthchecks. Full Compose stack was not

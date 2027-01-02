@@ -34,7 +34,7 @@
 | Architecture approval | `IN_PROGRESS` — awaiting owner approval |
 | Design documents created | Audit, master prompt, QA prompt, SRS placeholder, architecture, database design, traceability, implementation plan, API, security, testing, deployment, known issues, QA/completion reports |
 | Application implementation | Implemented and tested across core workflows; see statuses below |
-| Tests executed | Build/lint/typecheck/unit/E2E/audit/secret-scan verified through 2026-12-29; 2027-01-01 local run passed build/lint/typecheck with API 31 suites/202 tests and web 17 files/59 tests (261 total); E2E not re-run after 2026-12-31 UI changes (no services running) |
+| Tests executed | Build/lint/typecheck/unit/E2E/audit/secret-scan verified through 2026-12-29; 2027-01-02 local run passed build/lint/typecheck with API 50 suites/333 tests and web 17 files/59 tests (392 total); E2E not re-run after 2026-12-31 UI changes (no services running) |
 | Evidence recorded | `docs/FINAL_QA_REPORT.md`, `docs/FINAL_COMPLETION_REPORT.md`, `docs/TESTING.md`, `docs/KNOWN_ISSUES.md` |
 
 ---
@@ -45,7 +45,7 @@
 |---|---|---|---|---|---|---|---|---|
 | GOV-001 | Import the complete SRS and map every SRS requirement ID, priority, and acceptance criterion into this matrix | P0 | — | — | — | Traceability review | BLOCKED | SRS not supplied; `docs/SRS.md` placeholder |
 | GOV-002 | Obtain explicit architecture approval before implementation | P0 | — | — | — | Owner sign-off | IN_PROGRESS | Implementation proceeded under master prompt baseline; no explicit owner approval recorded |
-| GOV-003 | Maintain this traceability matrix continuously through all phases | P0 | — | — | — | Phase gate review | VERIFIED | Updated 2027-01-01 with PDF/XLSX exports, statutory final settlement, sessions, offboarding report, and test evidence |
+| GOV-003 | Maintain this traceability matrix continuously through all phases | P0 | — | — | — | Phase gate review | VERIFIED | Updated 2027-01-02 with backup workflow fix, service/worker test expansion, PDF/XLSX exports, statutory final settlement, sessions, offboarding report, and test evidence |
 | GOV-004 | Maintain repository audit with existing/missing functionality, debt, security, integrations, order | P0 | — | — | — | Review | VERIFIED | `docs/PROJECT_AUDIT.md` refreshed 2026-12-26 |
 | GOV-005 | Maintain architecture document | P0 | — | — | — | Review | VERIFIED | `docs/ARCHITECTURE.md` reviewed against implementation |
 | GOV-006 | Maintain database design document | P0 | — | — | — | Review | VERIFIED | `docs/DATABASE_DESIGN.md` reviewed against schema |
@@ -369,7 +369,7 @@ All 22 workflows are mandatory. Each has a planned Playwright spec and is
 | DEV-007 | Production build verified for web and API/worker | P0 | CI + local | TESTED | `pnpm build` passed 4/4; API + web Docker images built successfully locally |
 | DEV-008 | Logging and monitoring configured (structured logs, metrics, alerts) | P0 | `api:common/logging`, `/metrics` | IN_PROGRESS | Structured request logging + opt-in token-protected Prometheus `/metrics` (HTTP counters/histograms, DB/Redis gauges) verified by unit + live tests; external Prometheus/Grafana/alerting and centralized log shipping remain operational tasks |
 | DEV-009 | Backup strategy implemented and documented | P0 | `docs/DEPLOYMENT.md`, scripts | TESTED | Backup script executed to custom-format dump + checksum |
-| DEV-010 | Restore procedure documented and actually tested | P0 | restore script + verification script/workflow | VERIFIED | Manual drill into `hrms_restore_test` passed (38 tenants, 1 migration); `verify-backup.sh` automates checksum/archive restore + core table/RLS/tenant assertions; scheduled `.github/workflows/backup-verify.yml` added 2026-12-31 (not yet executed in GitHub Actions) |
+| DEV-010 | Restore procedure documented and actually tested | P0 | restore script + verification script/workflow | VERIFIED | Manual drill into `hrms_restore_test` passed (38 tenants, 1 migration); `verify-backup.sh` automates checksum/archive restore + core table/RLS/tenant assertions; scheduled `.github/workflows/backup-verify.yml` added 2026-12-31; 2027-01-02 fixed failed run 53286227261 with shared-contract build + log artifact (re-dispatch pending) |
 | DEV-011 | No secrets committed; secret scanning in CI | P0 | git + CI | VERIFIED | Gitleaks v8.28.0 clean (6 commits, 2.36 MB); allowlist documented |
 | DEV-012 | Deployment guide written | P0 | `docs/DEPLOYMENT.md` | VERIFIED | `docs/DEPLOYMENT.md` written |
 | DEV-013 | No destructive DB operations against production; guarded scripts | P0 | scripts + review | IMPLEMENTED | Restore requires `RESTORE_CONFIRM=yes`, refuses maintenance DB; verify refuses live DB name and defaults to dropping only `VERIFY_DB`; no production DB touched |
