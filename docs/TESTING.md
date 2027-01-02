@@ -1,22 +1,21 @@
 # Testing and QA Evidence
 
-**Last executed:** 2027-01-01 full local quality run (`pnpm build` 4/4,
-`pnpm lint` 6/6, `pnpm typecheck` 6/6, `pnpm test` API 31 suites/202 tests +
-web 17 files/59 tests = 261 total, `prisma validate`, and `docker compose
-config -q` all passed). E2E and live-service checks were not re-run because
-local Postgres/Redis/API services were not running; the latest E2E run remains
-2026-12-29 (7/7). Environment/tooling: Node 26.10.0, pnpm 10.34.10. Prior
-OFF-003 final-settlement, OFF-002 exit-interviews, 2026-12-27 hardening, and
-2026-12-26 baseline QA rows are retained as historical evidence.
+**Last executed:** 2027-01-02 full local quality run (`pnpm build` 4/4,
+`pnpm lint` 6/6, `pnpm typecheck` 6/6, `pnpm test` API 50 suites/333 tests +
+web 17 files/59 tests = 392 total). E2E and live-service checks were not re-run
+because local Postgres/Redis/API services were not running; the latest E2E run
+remains 2026-12-29 (7/7). Environment/tooling: Node 26.10.0, pnpm 10.34.10.
+Prior 2027-01-01, OFF-003 final-settlement, OFF-002 exit-interviews, 2026-12-27
+hardening, and 2026-12-26 baseline QA rows are retained as historical evidence.
 
 ## Automated suites
 
 | Command | Scope | Result |
 |---|---|---|
-| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2027-01-01 (web build includes proxy/dynamic rendering) |
-| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2027-01-01 |
-| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2027-01-01 |
-| `pnpm test` | Jest API + Vitest web | Passed on 2027-01-01: API 31 suites / 202 tests, web 17 files / 59 tests (261 total) |
+| `pnpm build` | Turborepo build: config/contracts packages, NestJS API/worker, Next.js web | Passed, 4/4 tasks on 2027-01-02 (web build includes proxy/dynamic rendering) |
+| `pnpm lint` | TypeScript compiler checks for API/packages, ESLint for web | Passed, 6/6 tasks on 2027-01-02 |
+| `pnpm typecheck` | Same TypeScript/ESLint gates in dedicated task | Passed, 6/6 tasks on 2027-01-02 |
+| `pnpm test` | Jest API + Vitest web | Passed on 2027-01-02: API 50 suites / 333 tests, web 17 files / 59 tests (392 total) |
 | `pnpm test:e2e` | Playwright Chromium against built API + web (`E2E_PORT=3217`) | Passed on 2026-12-29: 7/7 tests (`smoke.spec.ts` 4 + `offboarding.spec.ts` 2 + `auth-security.spec.ts` 1); MFA challenge test added 2026-12-31 and not yet executed |
 | MFA/auth unit suite | `pnpm --filter @hrms/api exec jest src/modules/auth --runInBand` | Passed 2027-01-01: 3 suites / 41 tests (`auth.service.spec.ts` incl. session list/revoke/sign-out-all, `mfa.service.spec.ts` tenant policy, `totp.spec.ts`) |
 | Documents malware scan unit suite | `pnpm --filter @hrms/api exec jest src/modules/documents --runInBand` | Passed 2026-12-31: 5 suites / 21 tests (file validation 2, heuristics 5, ClamAV client 4, scanner service 4, documents service 6) |
@@ -27,7 +26,7 @@ OFF-003 final-settlement, OFF-002 exit-interviews, 2026-12-27 hardening, and
 | `pnpm audit --prod --audit-level high` | Production dependency tree | Passed: no known vulnerabilities (2026-12-27 re-run after adding `prom-client`/`cron`) |
 | `docker compose config -q` | Compose configuration validation | Passed 2027-01-01 |
 | `restore.sh` drill | Backup/restore into `hrms_restore_test` | Passed: tenants=38, prisma_migrations=1 (2026-12-26 baseline; re-run at staging) |
-| Backup verification scripts | `bash -n infra/scripts/backup.sh infra/scripts/restore.sh infra/scripts/verify-backup.sh` | Passed syntax check 2026-12-31; `verify-backup.sh` and `.github/workflows/backup-verify.yml` added (workflow not yet executed in GitHub Actions; live drill pending local services) |
+| Backup verification scripts | `bash -n infra/scripts/backup.sh infra/scripts/restore.sh infra/scripts/verify-backup.sh` | Passed syntax check 2026-12-31; `.github/workflows/backup-verify.yml` now builds `@hrms/contracts` before seeding and uploads `backup-verification.log` (2027-01-02 fix for failed run 53286227261; seeded workflow re-dispatch pending push) |
 | Health probe smoke | `/health/live`, `/health/ready`, `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready` | Passed: all HTTP 200 (DB/Redis up) (2026-12-26 baseline; `/health/ready` re-checked 200 on 2026-12-27) |
 | Live upload signature smoke | Spoofed `.pdf` vs valid `%PDF-1.4` upload | Spoofed → `400 FILE_SIGNATURE_INVALID`; valid → `201` (2026-12-26 baseline) |
 | Worker smoke | `timeout 8s pnpm --filter @hrms/api start:worker` | Booted; relayed queued outbox events and logged invitation email via log transport; stopped by timeout (SIGTERM) (2026-12-26 baseline) |
@@ -132,6 +131,39 @@ OFF-003 final-settlement, OFF-002 exit-interviews, 2026-12-27 hardening, and
   `input.test.tsx`, `misc.test.tsx`, `table.test.tsx`, `tabs.test.tsx`,
   `client.test.ts`, `download.test.ts`, `security-headers.test.ts`,
   `utils.test.ts`.
+
+### 2027-01-02 added unit suites
+
+- `health.service.spec.ts` + `health.controller.spec.ts` (2 suites / 7 tests) —
+  liveness/readiness dependency checks, degraded state, and public/versioned
+  probe routing.
+- `audit-query.service.spec.ts` (1 suite / 6 tests) — query filters, actor
+  enrichment, and hash-chain verification.
+- `attendance.service.spec.ts` + `attendance-adjustments.service.spec.ts`
+  (2 suites / 12 tests) — check-in/out, daily summaries, adjustment requests,
+  decisions, and scoped lists.
+- `leave-config.service.spec.ts`, `leave-request.service.spec.ts`,
+  `leave-decision.service.spec.ts` (3 suites / 21 tests) — policy/type rules,
+  working-day calculations, scoping, approvals, cancellations, and balances.
+- `employees.service.spec.ts` + `employees-relations.service.spec.ts`
+  (2 suites / 16 tests) — create/update validation and scoping, offboarding
+  lifecycle, and sensitive records.
+- `organization-structure.service.spec.ts` +
+  `organization-calendar.service.spec.ts` (2 suites / 17 tests) — location and
+  department hierarchy rules, positions, schedules, and holidays.
+- `outbox-relay.service.spec.ts`, `queue.config.spec.ts`,
+  `email-processor.service.spec.ts`, `queue-producer.service.spec.ts`
+  (4 suites / 25 tests) — outbox claiming/publishing/retries, Redis/queue
+  config parsing, email recipient/link resolution, idempotent enqueueing, and
+  Redis health/shutdown behavior.
+- `training.service.spec.ts` (1 suite / 9 tests) — courses, sessions,
+  enrollments, certificates, capacity, and visibility.
+- `performance.service.spec.ts` (1 suite / 8 tests) — cycles, goals, review
+  workflows, transitions, scoping, and validation.
+- `recruitment.service.spec.ts` (1 suite / 10 tests) — requisitions,
+  applications, interviews, offers, decisions, and hiring/onboarding.
+- Combined 2027-01-02 delta: **19 API suites / 131 tests**, bringing the API to
+  **50 suites / 333 tests** and the workspace to **392 total tests**.
 
 ### E2E smoke (`apps/web/e2e/smoke.spec.ts`)
 

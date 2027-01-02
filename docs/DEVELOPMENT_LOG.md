@@ -721,3 +721,52 @@ verification passing; ready to push to `origin main`.
   staging-scale restore/deployment validation.
 - Validate default statutory final-settlement formulas against the SRS when
   supplied.
+
+
+## 2027-01-02 — Backup CI Fix and Service Coverage Expansion
+
+**State:** 23-commit pass complete; full local build/lint/typecheck/unit
+verification passing; ready to push to `origin main`.
+
+### Actions
+
+- Diagnosed failed GitHub Actions run `53286227261` (Backup verification):
+  `apps/api/prisma/seed.ts` imported `@hrms/contracts` before the workflow built
+  it. Added a `pnpm --filter @hrms/contracts build` step and captured
+  `backup-verification.log` as an always-uploaded artifact with `pipefail`.
+- Added 18 test commits (19 suites / 131 tests) covering health probes, audit
+  queries/hash chain, attendance check-in/adjustments, leave config/requests/
+  decisions, employee lifecycle/offboarding, organization structure/calendar,
+  outbox relay, queue config, email processor, queue producer, training,
+  performance, and recruitment through hiring.
+- Refreshed testing, known-issues, README, audit, QA, completion, traceability,
+  and security documentation for the new coverage and backup workflow status.
+- Commits dated 2027-01-02 total **23** (2 CI fixes, 18 test commits, 3 docs).
+
+### Decisions
+
+- Kept the backup workflow change minimal: build shared contracts in CI, retain
+  the verification log as an artifact, and keep failure detection via
+  `set -o pipefail`.
+- Kept all new tests at service/worker unit boundaries with mocked Prisma,
+  queues, and dependencies; no production code behavior changed in this pass.
+- Documented workflow success as pending re-dispatch rather than claiming a
+  GitHub Actions pass before pushing.
+
+### Findings
+
+- 2027-01-02 verification: `pnpm build` 4/4, `pnpm lint` 6/6,
+  `pnpm typecheck` 6/6, API Jest 50 suites/333 tests, web Vitest 17 files/59
+  tests (**392 total**) passed.
+- The failed backup run reached `Seed demo tenant`; contract build ordering was
+  the blocking defect. Artifact retention now makes future failures diagnosable.
+- No production code regressions or new tracked issues resulted from the test
+  expansion; E2E/live-service checks remain unrun because services were not up.
+
+### Next
+
+- Push `main` to `origin`, dispatch `.github/workflows/backup-verify.yml`, and
+  confirm the seeded drill passes with its log artifact.
+- Continue remaining tracked work: KI-001 SRS mapping, KI-004 integration/
+  authorization/concurrency/E2E coverage and coverage gates, KI-006 external
+  monitoring/alerting, KI-012 axe/role UI review, and staging-scale restore.
