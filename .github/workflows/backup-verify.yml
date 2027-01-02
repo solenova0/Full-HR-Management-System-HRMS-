@@ -84,6 +84,7 @@ jobs:
       - name: Create backup and verify restore into scratch database
         run: |
           mkdir -p backups
+          set -o pipefail
           docker run --rm --network host \
             -v "$PWD:/work" -w /work \
             -e RUN_MODE=direct \
@@ -91,4 +92,13 @@ jobs:
             -e BACKUP_DIR=/work/backups \
             -e VERIFY_DB=hrms_verify \
             -e VERIFY_MIN_TENANTS=1 \
-            postgres:17 bash -c './infra/scripts/backup.sh && ./infra/scripts/verify-backup.sh'
+            postgres:17 bash -c './infra/scripts/backup.sh && ./infra/scripts/verify-backup.sh' \
+            2>&1 | tee backup-verification.log
+
+      - name: Upload backup verification log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-verification-log
+          path: backup-verification.log
+          if-no-files-found: ignore
